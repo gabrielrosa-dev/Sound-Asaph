@@ -2,12 +2,9 @@
 "use strict";
 
 // Converte PDF/Word da pasta musicas/ em .txt (formato lido pelo app publicado no GitHub Pages).
-// Uso: npm run converter [-- --local] [-- --upload]
-//   --local   não baixa do Drive; usa o que já está em musicas/
-//   --upload  envia os .txt para a mesma pasta do Drive de cada original
+// Uso: npm run converter
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { syncFromDrive, hasCredentials, uploadTexts } = require("./drive-sync");
 const { parseSong, extractText, listSongFiles, getDuplicateKey, inputDir } = require("./import-folder-songs");
 
 const OUTPUT_DIR = path.resolve(__dirname, "..", "cifras-convertidas");
@@ -15,12 +12,9 @@ const DOCUMENT_EXTENSIONS = new Set([".pdf", ".doc", ".docx"]);
 
 async function main() {
   const flags = new Set(process.argv.slice(2));
-  if (!flags.has("--local") && await hasCredentials()) {
-    console.log("Baixando a pasta do Drive...");
-    await syncFromDrive();
-  }
+  if (flags.has("--upload")) throw new Error("Envio ao Drive não é mais suportado.");
   const files = await listSongFiles(inputDir).catch(error => {
-    if (error.code === "ENOENT") throw new Error("A pasta musicas/ não existe. Configure a conta de serviço (credentials/service-account.json) para baixar do Drive ou copie os arquivos para musicas/.");
+    if (error.code === "ENOENT") throw new Error("A pasta musicas/ não existe. Copie os arquivos para essa pasta.");
     throw error;
   });
   const withoutExtension = file => file.slice(0, file.length - path.extname(file).length).toLowerCase();
@@ -34,7 +28,6 @@ async function main() {
   const seen = new Set();
   const items = [];
   const report = { alreadyText: 0, duplicates: 0, noChords: [], failures: [] };
-  await fs.rm(OUTPUT_DIR, { recursive: true, force: true });
   for (const relative of documents) {
     const key = withoutExtension(relative);
     if (existingTexts.has(key) || written.has(key)) {
@@ -54,7 +47,7 @@ async function main() {
       const text = `Title: ${song.title}\nArtist: ${song.artist}\nKey: ${song.key}\n\n${song.lyrics}\n`;
       const target = path.join(OUTPUT_DIR, path.dirname(relative), name);
       await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.writeFile(target, text, "utf8");
+      await fs.writeFile(target, text, { encoding: "utf8", flag: "wx" });
       items.push({ source: relative, name, text });
       if (!song.lyrics.includes("[")) report.noChords.push(relative);
     } catch (error) {
@@ -71,21 +64,9 @@ async function main() {
     `Falhas: ${report.failures.length}`,
     ...report.failures.map(failure => `  - ${failure}`)
   ];
-  if (items.length) await fs.writeFile(path.join(OUTPUT_DIR, "RELATORIO.txt"), `${lines.join("\n")}\n`, "utf8");
   console.log(lines.join("\n"));
   console.log(`\nArquivos gerados em ${path.relative(process.cwd(), OUTPUT_DIR) || OUTPUT_DIR}`);
-
-  if (flags.has("--upload") && items.length) {
-    console.log("\nEnviando para o Drive...");
-    const result = await uploadTexts(items);
-    console.log(`${result.uploaded} enviado(s), ${result.existing} já existiam, ${result.errors.length} erro(s).`);
-    for (const error of result.errors.slice(0, 10)) console.log(`  - ${error}`);
-    if (result.errors.length) {
-      console.log("Se o erro for de cota/permissão, copie o conteúdo de cifras-convertidas para as mesmas pastas no Drive (Drive para computador) ou use um Drive compartilhado com a conta de serviço como Editor.");
-    }
-  } else if (items.length) {
-    console.log("Copie os .txt para as mesmas pastas do Drive ou rode novamente com: npm run converter -- --local --upload");
-  }
+  if (items.length) console.log("Arquivos existentes não foram substituídos.");
 }
 
 main().catch(error => {

@@ -1,336 +1,108 @@
 <!doctype html>
 <html lang="pt-BR">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#21142f">
-    <meta name="description" content="Cifras e ferramentas práticas para o ministério de louvor.">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Sound-Asaph">
-    <link rel="manifest" href="manifest.webmanifest">
-    <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="icons/icon-192.png">
-    <title>Sound-Asaph — Cifras para louvor</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css">
-    <script src="drive-config.js"></script>
-    <script src="app.js" defer></script>
-    <script src="https://accounts.google.com/gsi/client" async defer></script>
-  </head>
-  <body>
-    <div class="app-shell">
-      <aside class="sidebar" id="catalog">
-        <a class="brand" href="#" aria-label="Sound-Asaph, início">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none"><path d="M7 19.5V12.5M13 24V8M19 20V12M25 17V15" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
-          </span>
-          <span class="brand-name">sound<span>-</span>asaph</span>
-        </a>
-        <button class="sidebar-close icon-button" id="sidebar-close" type="button" aria-label="Fechar catálogo">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-        </button>
-        <button class="sidebar-category setlist-heading" id="sunday-category" type="button" aria-pressed="false">
-          <span class="eyebrow">MÚSICAS DE DOMINGO</span>
-          <span class="song-count" id="setlist-count">0</span>
-        </button>
-        <div class="setlist-list" id="setlist-list" aria-label="Músicas do louvor de domingo"></div>
-        <button class="catalog-action-button worship-button" id="worship-button" type="button">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8V4h4M16 8V4h-4M4 12v4h4m8-4v4h-4"/></svg>
-          <span>Apresentar Repertório</span>
-        </button>
-        <button class="catalog-action-button" id="schedule-button" type="button">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12" rx="2"/><path d="M3 8.5h14M7 3v3m6-3v3"/></svg>
-          <span>Escalas</span>
-        </button>
-        <label class="search-box">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.8"/><path d="m13 13 4 4"/></svg>
-          <input id="song-search" type="search" placeholder="Buscar música..." autocomplete="off" aria-label="Buscar música">
-          <kbd>/</kbd>
-        </label>
-        <button class="sidebar-category" id="category-hinario" type="button" data-category="hinario" aria-pressed="false">
-          <span>Hinário</span><span class="song-count" id="hinario-count">0</span>
-        </button>
-        <button class="sidebar-category" id="category-datas-especiais" type="button" data-category="datas-especiais" aria-pressed="false">
-          <span>Datas Especiais</span><span class="song-count" id="datas-especiais-count">0</span>
-        </button>
-        <div class="sidebar-separator" role="separator"></div>
-        <button class="sidebar-category" id="category-preparacao" type="button" data-category="preparacao" aria-pressed="false">
-          <span>Músicas em Preparação</span><span class="song-count" id="preparacao-count">0</span>
-        </button>
-        <button class="sidebar-category" id="category-repertorio" type="button" data-category="repertorio" aria-pressed="false">
-          <span>Músicas</span><span class="song-count" id="repertorio-count">0</span>
-        </button>
-        <input id="song-import-input" class="visually-hidden" type="file" accept=".txt,.md,.pdf,.doc,.docx,text/plain,text/markdown,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-label="Selecionar arquivos de música" multiple>
-        <button class="catalog-action-button import-songs-button" id="song-import-button" type="button">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0-10L6.5 6.5M10 3l3.5 3.5M4 11.5v3A1.5 1.5 0 0 0 5.5 16h9a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg>
-          <span>Importar Músicas</span>
-        </button>
-        <div class="catalog-heading library-heading">
-          <span class="eyebrow">CATÁLOGO</span>
-          <span class="song-count" id="song-count">0 músicas</span>
-        </div>
-        <nav class="song-list" id="song-list" aria-label="Todas as músicas"></nav>
-        <div class="sidebar-footer">
-          <span class="status-dot"></span>
-          <button id="drive-status" type="button" aria-live="polite" title="Ver status da sincronização">
-            Conecte ao Drive para sincronizar
-          </button>
-        </div>
-        <button class="catalog-action-button install-app-button" id="install-app-button" type="button">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0-3.5-3.5M10 13l3.5-3.5M4 15v2h12v-2"/></svg>
-          <span>Instalar aplicativo</span>
-        </button>
-        <button class="drive-sync-button" id="drive-sync-button" type="button">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5M4 11.5v3A1.5 1.5 0 0 0 5.5 16h9a1.5 1.5 0 0 0 1.5-1.5v-3"/></svg>
-          <span id="drive-sync-label">Conectar Drive</span>
-        </button>
-      </aside>
-      <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="Fechar catálogo" tabindex="-1"></button>
-
-      <main class="main-area">
-        <header class="topbar">
-          <button class="mobile-menu icon-button" id="mobile-menu" aria-label="Abrir catálogo" aria-expanded="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-          </button>
-          <div class="breadcrumb" aria-hidden="true"><strong id="breadcrumb-title">Carregando...</strong></div>
-          <div class="topbar-actions">
-            <button class="stage-toggle profile-toggle" id="profile-toggle" type="button">
-              <span id="profile-label">Perfil</span>
-              <span>Sair</span>
-            </button>
-            <button class="stage-toggle" id="autoscroll-toggle" aria-pressed="false">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M6.5 6.5 10 3l3.5 3.5M6.5 13.5 10 17l3.5-3.5"/></svg>
-              <span>Auto-scroll</span>
-            </button>
-            <button class="stage-toggle" id="stage-toggle" aria-pressed="false">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v2M10 15.5v2M2.5 10h2m11 0h2M4.7 4.7l1.4 1.4m7.8 7.8 1.4 1.4m0-10.6-1.4 1.4m-7.8 7.8-1.4 1.4"/><circle cx="10" cy="10" r="4"/></svg>
-              <span id="stage-toggle-label">Modo palco</span>
-            </button>
-          </div>
-        </header>
-
-        <div class="workspace">
-          <section class="song-panel" aria-live="polite">
-            <div class="song-heading">
-              <div class="song-heading-copy">
-                <div class="song-meta"><span class="genre-dot"></span><span id="song-category">LOUVOR</span><span class="meta-divider">·</span><span id="song-artist">—</span></div>
-                <h1 id="song-title">Carregando músicas...</h1>
-                <p class="song-subtitle" id="song-subtitle" hidden></p>
-              </div>
-              <div class="song-heading-actions">
-                <button class="icon-button" id="delete-song-button" type="button" aria-label="Remover música" title="Remover música">
-                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12m-10 0 1 11h6l1-11M8 6V4h4v2m-3 3v5m2-5v5"/></svg>
-                </button>
-                <button class="icon-button" id="edit-song-button" type="button" aria-label="Editar cifra" title="Editar cifra">
-                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.8 3.2 4 4M3 17l3.8-.8L16.6 6.4a1.7 1.7 0 0 0-2.4-2.4L4.4 13.8 3 17Z"/></svg>
-                </button>
-                <button class="icon-button share-button" id="copy-button" aria-label="Copiar cifra" title="Copiar cifra">
-                  <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="9" height="10" rx="1.5"/><path d="M12 7V4.5A1.5 1.5 0 0 0 10.5 3h-6A1.5 1.5 0 0 0 3 4.5v8A1.5 1.5 0 0 0 4.5 14H7"/></svg>
-                </button>
-              </div>
-            </div>
-
-            <section class="voice-audio" id="voice-audio" aria-label="Áudios para estudo vocal" hidden>
-              <div class="voice-audio-heading">
-                <span class="eyebrow" id="voice-audio-title">ÁUDIOS PARA TREINO VOCAL</span>
-                <div class="voice-audio-heading-actions">
-                  <span class="voice-audio-note" id="voice-audio-note">Reprodução sem alteração de tom</span>
-                  <button class="dialog-button primary voice-audio-add" id="add-voice-audio" type="button" hidden>Adicionar áudio</button>
-                </div>
-              </div>
-              <div class="voice-audio-list" id="voice-audio-list"></div>
-              <input id="voice-audio-file-input" class="visually-hidden" type="file" accept=".mp3,.mp4,.mpeg,.ogg,.wav,.m4a,audio/*,video/mp4" aria-label="Selecionar novos áudios vocais" multiple>
-              <input id="voice-audio-replace-input" class="visually-hidden" type="file" accept=".mp3,.mp4,.mpeg,.ogg,.wav,.m4a,audio/*,video/mp4" aria-label="Selecionar áudio para substituir">
-            </section>
-
-            <div class="song-toolbar">
-              <div class="key-control" aria-label="Controles de tom">
-                <span class="control-label">TOM</span>
-                <button class="step-button" id="transpose-down" aria-label="Descer um semitom">−</button>
-                <span class="current-key" id="current-key">—</span>
-                <button class="step-button" id="transpose-up" aria-label="Subir um semitom">+</button>
-              </div>
-              <span class="toolbar-divider"></span>
-              <label class="capo-control">
-                <span class="control-label">CAPO</span>
-                <select id="capo-select" aria-label="Posição do capotraste">
-                  <option value="0">Sem capo</option>
-                  <option value="1">Casa 1</option>
-                  <option value="2">Casa 2</option>
-                  <option value="3">Casa 3</option>
-                  <option value="4">Casa 4</option>
-                  <option value="5">Casa 5</option>
-                  <option value="6">Casa 6</option>
-                  <option value="7">Casa 7</option>
-                  <option value="8">Casa 8</option>
-                  <option value="9">Casa 9</option>
-                  <option value="10">Casa 10</option>
-                  <option value="11">Casa 11</option>
-                </select>
-              </label>
-              <span class="toolbar-divider"></span>
-              <div class="font-control" aria-label="Layout da cifra">
-                <button class="font-button layout-button" id="layout-toggle" type="button" aria-pressed="false" aria-label="Alternar coluna dupla" title="Alternar coluna dupla">▥</button>
-              </div>
-              <span class="toolbar-divider"></span>
-              <div class="font-control" aria-label="Tamanho da fonte">
-                <button class="font-button font-smaller" id="font-down" aria-label="Diminuir fonte">A−</button>
-                <button class="font-button font-larger" id="font-up" aria-label="Aumentar fonte">A+</button>
-              </div>
-            </div>
-
-            <div class="key-summary" id="key-summary"></div>
-            <div class="lyrics-card">
-              <div class="lyrics-topline"><span class="lyrics-topline-label"><span class="status-dot"></span> CIFRA</span><span id="song-original-key">TOM ORIGINAL —</span></div>
-              <div class="lyrics" id="lyrics" aria-label="Letra e cifra"></div>
-            </div>
-          </section>
-        </div>
-      </main>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#181b2d">
+  <meta name="description" content="Cifras e escalas para sua equipe de louvor.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="config.js"></script>
+  <script src="app.js" defer></script>
+  <title>Sound-Asaph</title>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#catalogo"><span class="brand-icon">♪</span> sound<span>asaph</span></a>
+    <div class="top-actions">
+      <button id="theme-button" class="icon-button" type="button" aria-label="Alternar modo palco" aria-pressed="false">◐</button>
+      <button id="profile-button" class="profile-button" type="button">Meu perfil</button>
     </div>
-    <dialog class="edit-song-dialog" id="edit-song-dialog" aria-labelledby="edit-song-title">
-      <form id="edit-song-form">
-        <div class="edit-dialog-heading">
-          <div>
-            <span class="eyebrow">EDITAR MÚSICA</span>
-            <h2 id="edit-song-title">Editar cifra</h2>
-          </div>
-          <button class="icon-button" id="close-edit-song" type="button" aria-label="Fechar edição">×</button>
-        </div>
-        <label class="edit-field">Título<input id="edit-song-name" name="title" required maxlength="160"></label>
-        <label class="edit-field">Artista<input id="edit-song-artist" name="artist" maxlength="160"></label>
-        <label class="edit-field">Tom original<input id="edit-song-key" name="key" maxlength="8" placeholder="Ex.: G ou F#"></label>
-        <label class="edit-field">Letra e acordes
-          <textarea id="edit-song-lyrics" name="lyrics" required spellcheck="false"></textarea>
-        </label>
-        <p class="edit-help">Use acordes entre colchetes, por exemplo [G] ou [D/F#].</p>
-        <div class="edit-dialog-actions">
-          <button class="dialog-button secondary" id="cancel-edit-song" type="button">Cancelar</button>
-          <button class="dialog-button primary" type="submit">Salvar alterações</button>
-        </div>
-      </form>
-    </dialog>
-    <dialog class="edit-song-dialog schedule-dialog" id="schedule-dialog" aria-labelledby="schedule-title">
-      <div class="schedule-body">
-        <div class="edit-dialog-heading">
-          <div>
-            <span class="eyebrow">ESCALA DE LOUVOR</span>
-            <h2 id="schedule-title">Escalas</h2>
-          </div>
-          <button class="icon-button" id="close-schedule" type="button" aria-label="Fechar escalas">×</button>
-        </div>
-        <section class="schedule-section">
-          <h3 id="schedule-month-title"></h3>
-          <p class="schedule-status" id="schedule-status" role="status"></p>
-        </section>
-        <section class="schedule-section" data-admin-only>
-          <h3>Período de preenchimento</h3>
-          <form class="schedule-inline" id="schedule-period-form">
-            <label class="schedule-size">De <input id="schedule-period-start" type="date" required></label>
-            <label class="schedule-size">Até <input id="schedule-period-end" type="date" required></label>
-            <button class="dialog-button primary" type="submit">Definir período</button>
-            <button class="dialog-button secondary" id="schedule-lock" type="button">Fixar escala</button>
-            <button class="dialog-button secondary" id="schedule-unlock" type="button">Reabrir edição</button>
-          </form>
-        </section>
-        <section class="schedule-section" data-admin-only>
-          <h3>Membros e datas extras</h3>
-          <form class="schedule-inline" id="schedule-member-form">
-            <input id="schedule-member-name" placeholder="Nome do membro" maxlength="80" required aria-label="Nome do membro">
-            <input id="schedule-member-role" list="schedule-role-options" placeholder="Função (ex.: Bateria)" maxlength="40" aria-label="Função">
-            <button class="dialog-button primary" type="submit">Adicionar membro</button>
-            <datalist id="schedule-role-options"><option value="Guitarra"><option value="Baixo"><option value="Bateria"><option value="Flauta"><option value="Violão / Guitarra B."><option value="Teclado"><option value="Tenor"><option value="Melodia"><option value="Contralto"><option value="Qualquer nipe"></datalist>
-          </form>
-          <div class="schedule-chips" id="schedule-members"></div>
-          <form class="schedule-inline" id="schedule-date-form">
-            <input id="schedule-date-input" type="date" required aria-label="Data extra de culto (além dos domingos)">
-            <button class="dialog-button primary" type="submit">Adicionar data extra</button>
-            <label class="schedule-size">Pessoas por data <input id="schedule-team-size" type="number" min="1" max="30"></label>
-          </form>
-          <div class="schedule-chips" id="schedule-dates"></div>
-        </section>
-        <section class="schedule-section">
-          <h3>Disponibilidade</h3>
-          <label class="edit-field">Quem é você?
-            <select id="schedule-availability-member" aria-label="Membro"></select>
-          </label>
-          <div class="schedule-availability" id="schedule-availability"></div>
-        </section>
-        <section class="schedule-section">
-          <div class="schedule-heading-row">
-            <h3>Escala gerada</h3>
-            <div>
-              <button class="dialog-button secondary" id="schedule-copy" type="button">Copiar escala</button>
-              <button class="dialog-button primary" id="schedule-generate" type="button" data-admin-only>Gerar escala</button>
-            </div>
-          </div>
-          <div class="schedule-table" id="schedule-table"></div>
-        </section>
+  </header>
+
+  <main id="app" hidden>
+    <section id="catalogo" class="page">
+      <div class="hero">
+        <div><p class="eyebrow">SEU REPERTÓRIO, EM UM SÓ LUGAR</p><h1>Vamos louvar juntos.</h1><p>Cifras e ferramentas para acompanhar cada momento.</p></div>
+        <button id="add-song" class="primary admin-only" type="button">＋ Buscar / adicionar música</button>
       </div>
-    </dialog>
-    <dialog class="login-dialog" id="login-dialog" aria-labelledby="login-title">
-      <form id="login-form">
-        <div class="login-brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" fill="none"><path d="M7 19.5V12.5M13 24V8M19 20V12M25 17V15" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
-        </div>
-        <span class="eyebrow">SOUND-ASAPH</span>
-        <h2 id="login-title">Escolha seu perfil</h2>
-        <p class="login-warning">Músico e Vocal entram sem senha. Somente o Líder precisa de senha para editar.</p>
-        <label class="edit-field">Perfil
-          <select id="login-role" name="role" required>
-            <option value="musico">Músico</option>
-            <option value="vocal">Vocal</option>
-            <option value="admin">Líder</option>
-          </select>
-        </label>
-        <label class="edit-field" id="login-password-field" hidden>Senha do Líder
-          <input id="login-password" name="password" type="password" autocomplete="current-password">
-        </label>
-        <button class="dialog-button primary login-submit" type="submit">Entrar</button>
-        <p class="login-error" id="login-error" role="alert" hidden></p>
-      </form>
-    </dialog>
-    <dialog class="install-dialog" id="install-dialog" aria-labelledby="install-title">
-      <form method="dialog">
-        <div class="edit-dialog-heading">
-          <div>
-            <span class="eyebrow">SOUND-ASAPH NO SEU DISPOSITIVO</span>
-            <h2 id="install-title">Instalar aplicativo</h2>
-          </div>
-          <button class="icon-button" type="submit" aria-label="Fechar instruções">×</button>
-        </div>
-        <p class="install-dialog-copy">Adicione o Sound-Asaph à tela inicial ou ao computador para abrir como um aplicativo. A instalação não copia automaticamente todo o conteúdo do Google Drive nem torna as cifras disponíveis offline.</p>
-        <button class="dialog-button primary install-confirm-button" id="install-confirm-button" type="button" hidden>Instalar agora</button>
-        <div class="install-instructions" id="install-instructions">
-          <section>
-            <h3>Android</h3>
-            <p>No Chrome, toque em <strong>⋮</strong> e escolha <strong>Instalar app</strong> ou <strong>Adicionar à tela inicial</strong>.</p>
-          </section>
-          <section>
-            <h3>iPhone ou iPad</h3>
-            <p>No Safari, toque em <strong>Compartilhar</strong>, depois em <strong>Adicionar à Tela de Início</strong> e confirme em <strong>Adicionar</strong>.</p>
-          </section>
-          <section>
-            <h3>Computador</h3>
-            <p>No Chrome ou Edge, use o ícone <strong>Instalar</strong> na barra de endereço ou o menu do navegador → <strong>Instalar Sound-Asaph</strong>.</p>
-          </section>
-        </div>
-        <p class="install-status" id="install-status" role="status" aria-live="polite"></p>
-      </form>
-    </dialog>
-    <div class="worship-mode" id="worship-mode" role="dialog" aria-label="Modo Culto" hidden>
-      <div class="worship-controls">
-        <button type="button" id="worship-layout" aria-label="Alternar coluna dupla" title="Alternar coluna dupla">▥</button>
-        <button type="button" id="worship-font-down" aria-label="Diminuir fonte">A−</button>
-        <button type="button" id="worship-font-up" aria-label="Aumentar fonte">A+</button>
-        <button type="button" id="worship-exit" aria-label="Sair do Modo Culto">✕</button>
+      <div class="section-title"><div><p class="eyebrow">SUA BIBLIOTECA</p><h2>Catálogo <span id="song-count" class="count"></span></h2></div><div class="button-row"><button id="export-catalog" class="subtle admin-only" type="button">Exportar alterações</button><button id="show-setlist" class="subtle" type="button">Repertório <span id="setlist-count">0</span></button></div></div>
+      <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Buscar música ou artista" autocomplete="off" aria-label="Buscar música ou artista"></label>
+      <div id="song-list" class="song-list"></div>
+      <p id="catalog-status" class="hint" role="status"></p>
+    </section>
+
+    <section id="song-view" class="page" hidden>
+      <button id="back-catalog" class="text-button" type="button">← Catálogo</button>
+      <div class="song-header"><div><p id="song-artist" class="eyebrow"></p><h1 id="song-title"></h1><p id="key-summary" class="hint"></p></div><button id="setlist-toggle" class="subtle" type="button">＋ Repertório</button></div>
+      <div class="toolbar">
+        <div class="control"><span>Tom</span><button id="transpose-down" aria-label="Descer tom" type="button">−</button><strong id="current-key">—</strong><button id="transpose-up" aria-label="Subir tom" type="button">＋</button></div>
+        <label class="control">Capo <select id="capo" aria-label="Casa do capotraste"><option value="0">Sem capo</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
+        <div class="control"><span>Fonte</span><button id="font-down" aria-label="Diminuir fonte" type="button">A−</button><button id="font-up" aria-label="Aumentar fonte" type="button">A＋</button></div>
+        <button id="scroll-button" class="subtle" type="button" aria-pressed="false">▶ Auto-scroll</button>
+        <label class="control">Velocidade <input id="scroll-speed" type="range" min="1" max="6" value="2" aria-label="Velocidade da rolagem"></label>
       </div>
-      <div class="worship-songs" id="worship-songs"></div>
-      <div class="worship-dots" id="worship-dots" role="tablist" aria-label="Músicas do repertório"></div>
-    </div>
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  </body>
+      <div class="song-actions"><button id="presentation-button" class="primary" type="button">⛶ Modo culto</button><button id="edit-song" class="subtle admin-only" type="button">Editar</button><button id="delete-song" class="subtle admin-only" type="button">Remover</button></div>
+      <div id="lyrics" class="lyrics"></div>
+      <section id="audio-section"><div class="section-title"><h2>Áudios de estudo</h2><label class="subtle admin-only upload">＋ Adicionar<input id="audio-input" type="file" accept="audio/*,video/mp4" multiple hidden></label></div><p class="hint">Áudios adicionados ficam somente neste dispositivo.</p><div id="audio-list"></div></section>
+    </section>
+
+    <section id="schedule-view" class="page" hidden>
+      <div class="section-title"><div><p class="eyebrow">SERVINDO JUNTOS</p><h1>Escalas</h1></div><button id="refresh-schedule" class="subtle" type="button">↻ Atualizar</button></div>
+      <p id="schedule-status" class="notice" role="status"></p>
+      <div class="schedule-head"><label>Mês <input id="schedule-month" type="month"></label><button id="copy-schedule" class="subtle" type="button">Copiar escala</button></div>
+      <div id="schedule-admin" class="card admin-only">
+        <h2>Planejamento</h2>
+        <div class="form-grid"><label>Votação abre<input id="period-start" type="date"></label><label>Votação fecha<input id="period-end" type="date"></label></div>
+        <div class="button-row"><button id="save-period" class="subtle" type="button">Salvar período</button><button id="generate-schedule" class="subtle" type="button">Gerar sugestão</button><button id="lock-schedule" class="subtle" type="button">Fixar / reabrir</button></div>
+        <div class="inline-form"><label>Data especial<input id="special-date" type="date"></label><button id="add-date" class="subtle" type="button">Adicionar</button></div>
+      </div>
+      <h2>Datas e disponibilidade</h2>
+      <div id="schedule-dates" class="schedule-list"></div>
+      <div class="card admin-only"><h2>Equipe</h2><p class="hint">Membros aparecem após cadastrarem seu perfil e sincronizarem a escala.</p><div id="members-list"></div></div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="Navegação principal">
+    <button id="nav-catalog" class="active" type="button"><span>▤</span>Catálogo</button>
+    <button id="nav-schedule" type="button"><span>▦</span>Escalas</button>
+    <button id="nav-profile" type="button"><span>◉</span>Perfil</button>
+  </nav>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <dialog id="profile-dialog">
+    <form id="profile-form" class="dialog-body">
+      <p class="eyebrow">BEM-VINDO À EQUIPE</p><h2>Como você serve?</h2>
+      <p class="hint">Confirme suas funções para acessar o aplicativo. Você pode alterá-las depois.</p>
+      <label>Seu nome<input id="profile-name" required maxlength="80" autocomplete="name"></label>
+      <label>Perfil<select id="profile-role"><option value="member">Membro</option><option value="admin">Líder</option></select></label>
+      <fieldset><legend>Instrumentos <span class="hint">(escolha quantos precisar)</span></legend>
+        <div class="choices"><label><input type="checkbox" name="instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="instrument" value="Violão"> Violão</label><label><input type="checkbox" name="instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="instrument" value="Bateria"> Bateria</label></div>
+      </fieldset>
+      <fieldset><legend>Vocal <span class="hint">(escolha apenas um)</span></legend>
+        <div class="choices"><label><input type="radio" name="vocal" value="" checked> Não canto</label><label><input type="radio" name="vocal" value="Melodia"> Melodia</label><label><input type="radio" name="vocal" value="Contralto"> Contralto</label><label><input type="radio" name="vocal" value="Tenor"> Tenor</label></div>
+      </fieldset>
+      <p class="hint">O perfil de líder neste aparelho não é uma autenticação. Para proteger alterações compartilhadas, configure a senha no Apps Script.</p>
+      <p id="profile-error" class="error" role="alert"></p>
+      <div class="button-row"><button id="cancel-profile" class="subtle" type="button" hidden>Cancelar</button><button class="primary" type="submit">Salvar e entrar</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="editor-dialog"><form id="editor-form" class="dialog-body">
+    <div class="dialog-heading"><div><p class="eyebrow">CATÁLOGO LOCAL</p><h2 id="editor-title">Adicionar música</h2></div><button class="icon-button" type="button" data-close="editor-dialog" aria-label="Fechar">✕</button></div>
+    <p class="hint">Pesquise no Cifra Club e cole apenas conteúdo que você tenha autorização para usar. A importação automática por link não está disponível no GitHub Pages.</p>
+    <div class="inline-form"><label>Pesquisar música, artista ou abrir link<input id="external-query" placeholder="Nome, artista ou link do Cifra Club"></label><button id="external-search" class="subtle" type="button">Buscar / abrir ↗</button></div>
+    <div class="form-grid"><label>Título<input id="edit-title" required maxlength="160"></label><label>Artista<input id="edit-artist" maxlength="160"></label></div>
+    <label>Tom original <input id="edit-key" placeholder="Ex.: G, F#m ou Bb"></label>
+    <label>Letra e acordes<textarea id="edit-lyrics" rows="12" required placeholder="[G]Letra com [D/F#]acordes"></textarea></label>
+    <div class="button-row"><button id="normalize-song" class="subtle" type="button">Normalizar acordes</button><button class="primary" type="submit">Salvar neste aparelho</button></div>
+    <p id="editor-error" class="error" role="alert"></p>
+  </form></dialog>
+
+  <dialog id="setlist-dialog"><div class="dialog-body"><div class="dialog-heading"><div><p class="eyebrow">MÚSICAS SELECIONADAS</p><h2>Repertório</h2></div><button class="icon-button" type="button" data-close="setlist-dialog" aria-label="Fechar">✕</button></div><div id="setlist-list"></div><button id="present-setlist" class="primary" type="button">⛶ Apresentar repertório</button></div></dialog>
+  <div id="presentation" class="presentation" hidden><div class="presentation-bar"><button id="present-prev" type="button">←</button><span id="present-position"></span><button id="present-next" type="button">→</button><button id="present-font-down" type="button">A−</button><button id="present-font-up" type="button">A＋</button><button id="present-scroll" type="button">▶ Rolagem</button><button id="present-close" type="button" aria-label="Sair do modo culto">✕</button></div><article id="present-content"></article></div>
+</body>
 </html>

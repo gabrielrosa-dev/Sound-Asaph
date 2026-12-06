@@ -1,5 +1,5 @@
 @echo off
 cd /d "%~dp0"
-call npm.cmd run atualizar
+call npm.cmd start
 echo.
 pause

@@ -1,116 +1,132 @@
 /**
- * Backend gratuito da escala do Sound-Asaph (Google Apps Script).
- * Guarda a escala no arquivo escala.json dentro da pasta do Drive.
- *
- * Propriedades do script (Configurações do projeto > Propriedades do script):
- *   FOLDER_ID       ID da pasta do Drive onde escala.json será guardado
- *   ADMIN_PASSWORD  senha do Líder para alterar membros, datas e a escala
- *
- * Publicação: Implantar > Nova implantação > App da Web
- *   Executar como: Eu | Quem tem acesso: Qualquer pessoa
+ * Escalas compartilhadas do Sound-Asaph.
+ * Configure FOLDER_ID e ADMIN_PASSWORD nas propriedades do projeto e publique
+ * como aplicativo da Web, executando como você e com acesso para qualquer pessoa.
  */
 var FILE_NAME = "escala.json";
-var DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+var INSTRUMENTS = ["Teclado", "Violão", "Guitarra", "Baixo", "Bateria"];
+var VOCALS = ["Melodia", "Contralto", "Tenor"];
 
 function doGet() {
-  return respond_(readSchedule_());
+  try { return respond_(readSchedule_()); }
+  catch (error) { return respond_({ error: "Não foi possível ler a escala: " + error.message }); }
 }
 
-function doPost(e) {
+function doPost(event) {
   var lock = LockService.getScriptLock();
-  lock.waitLock(15000);
   try {
-    var body = JSON.parse(e.postData.contents);
+    lock.waitLock(15000);
+    if (!event || !event.postData || event.postData.contents.length > 1000000) throw new Error("Requisição inválida ou grande demais.");
+    var body = JSON.parse(event.postData.contents);
     var schedule = readSchedule_();
-    if (body.action === "availability") {
-      var exists = schedule.members.some(function (member) { return member.id === body.memberId; });
-      if (!exists) return respond_({ error: "Membro não encontrado." });
-      // Só aceita marcações de meses com o período de preenchimento aberto.
-      var today = Utilities.formatDate(new Date(), "America/Sao_Paulo", "yyyy-MM-dd");
-      var isOpen = function (date) {
-        var period = schedule.periods[date.slice(0, 7)];
-        return Boolean(period) && !period.locked && period.start <= today && today <= period.end;
-      };
-      var kept = (schedule.availability[body.memberId] || []).filter(function (date) { return !isOpen(date); });
-      var accepted = cleanDates_(body.dates).filter(isOpen);
-      schedule.availability[body.memberId] = cleanDates_(kept.concat(accepted));
+    if (body.action === "register") {
+      var member = cleanMember_(body.member);
+      if (!member.instruments.length && !member.vocal) throw new Error("Escolha ao menos uma função.");
+      var index = schedule.members.findIndex(function (item) { return item.id === member.id; });
+      if (index >= 0) schedule.members[index] = member;
+      else {
+        if (schedule.members.length >= 100) throw new Error("Limite de membros atingido.");
+        schedule.members.push(member);
+      }
+    } else if (body.action === "availability") {
+      if (!schedule.members.some(function (item) { return item.id === body.memberId; })) throw new Error("Membro não cadastrado.");
+      if (!validDate_(body.date) || typeof body.available !== "boolean") throw new Error("Disponibilidade inválida.");
+      var period = schedule.periods[body.date.slice(0, 7)];
+      var now = Utilities.formatDate(new Date(), "America/Sao_Paulo", "yyyy-MM-dd");
+      if (!period || period.locked || now < period.start || now > period.end) throw new Error("O período de votação está fechado.");
+      var day = new Date(body.date + "T12:00:00Z").getUTCDay();
+      if (day !== 0 && schedule.dates.indexOf(body.date) < 0) throw new Error("Data não cadastrada.");
+      var dates = schedule.availability[body.memberId] || [];
+      dates = dates.filter(function (date) { return date !== body.date; });
+      if (body.available) dates.push(body.date);
+      schedule.availability[body.memberId] = dates.sort();
     } else if (body.action === "save") {
       var password = PropertiesService.getScriptProperties().getProperty("ADMIN_PASSWORD");
-      if (!password || body.password !== password) return respond_({ error: "Senha incorreta." });
-      schedule = sanitize_(body.schedule || {});
+      if (!password || body.password !== password) throw new Error("Senha de líder incorreta ou não configurada.");
+      if (body.expectedVersion !== schedule.version) throw new Error("A escala mudou em outro aparelho. Atualize e tente novamente.");
+      var version = schedule.version;
+      schedule = sanitize_(body.schedule);
+      schedule.version = version;
     } else {
-      return respond_({ error: "Ação inválida." });
+      throw new Error("Ação inválida.");
     }
+    schedule.version++;
     writeSchedule_(schedule);
     return respond_(schedule);
   } catch (error) {
-    return respond_({ error: String(error) });
+    return respond_({ error: error.message || String(error) });
   } finally {
-    lock.releaseLock();
+    if (lock.hasLock()) lock.releaseLock();
   }
 }
 
 function respond_(value) {
   return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);
 }
-
+function validDate_(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  var parsed = new Date(value + "T12:00:00Z");
+  return !isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
 function cleanDates_(dates) {
-  var seen = {};
-  return (Array.isArray(dates) ? dates : []).filter(function (date) {
-    if (typeof date !== "string" || !DATE_PATTERN.test(date) || seen[date]) return false;
-    seen[date] = true;
-    return true;
-  }).sort().slice(0, 400);
+  return Array.from(new Set((Array.isArray(dates) ? dates : []).filter(validDate_))).sort().slice(0, 400);
 }
-
-function text_(value, max) {
-  return typeof value === "string" ? value.trim().slice(0, max || 80) : "";
+function cleanMember_(member) {
+  if (!member || typeof member.id !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(member.id) ||
+      typeof member.name !== "string" || !member.name.trim() || member.name.trim().length > 80) throw new Error("Membro inválido.");
+  if (member.instruments !== undefined && !Array.isArray(member.instruments)) throw new Error("Instrumentos inválidos.");
+  if (member.vocal !== undefined && typeof member.vocal !== "string") throw new Error("Escolha apenas um vocal.");
+  var legacy = typeof member.role === "string" ? member.role.split(/[,;+]/).map(function (item) { return item.trim().toLowerCase(); }) : [];
+  var instruments = Array.isArray(member.instruments) ? member.instruments : INSTRUMENTS.filter(function (item) { return legacy.indexOf(item.toLowerCase()) >= 0; });
+  var vocal = typeof member.vocal === "string" ? member.vocal : VOCALS.find(function (item) { return legacy.indexOf(item.toLowerCase()) >= 0; }) || "";
+  if (instruments.some(function (item) { return INSTRUMENTS.indexOf(item) < 0; }) ||
+      (vocal && VOCALS.indexOf(vocal) < 0)) throw new Error("Funções inválidas.");
+  var result = { id: member.id, name: member.name.trim(), instruments: Array.from(new Set(instruments)), vocal: vocal };
+  if (typeof member.role === "string" && member.role) result.role = member.role.slice(0, 80);
+  return result;
 }
-
 function sanitize_(input) {
-  var members = (Array.isArray(input.members) ? input.members : []).slice(0, 100)
-    .filter(function (member) { return member && text_(member.id, 40) && text_(member.name); })
-    .map(function (member) { return { id: text_(member.id, 40), name: text_(member.name), role: text_(member.role, 40) }; });
+  if (!input || typeof input !== "object") throw new Error("Escala inválida.");
+  var members = (Array.isArray(input.members) ? input.members : []).map(cleanMember_);
+  if (members.length > 100) throw new Error("Limite de membros atingido.");
   var ids = {};
-  members.forEach(function (member) { ids[member.id] = true; });
+  members.forEach(function (member) {
+    if (ids[member.id]) throw new Error("Membro duplicado.");
+    ids[member.id] = true;
+  });
   var availability = {};
   Object.keys(input.availability || {}).forEach(function (id) {
     if (ids[id]) availability[id] = cleanDates_(input.availability[id]);
   });
   var assignments = {};
   Object.keys(input.assignments || {}).forEach(function (date) {
-    if (!DATE_PATTERN.test(date) || !Array.isArray(input.assignments[date])) return;
-    assignments[date] = input.assignments[date].filter(function (id, index, list) {
-      return ids[id] && list.indexOf(id) === index;
-    });
-  });
-  var teamSize = Math.min(30, Math.max(1, Math.round(Number(input.teamSize)) || 5));
-  var periods = {};
-  Object.keys(input.periods || {}).forEach(function (key) {
-    var period = input.periods[key];
-    if (/^\d{4}-\d{2}$/.test(key) && period && DATE_PATTERN.test(period.start) && DATE_PATTERN.test(period.end) && period.start <= period.end) {
-      periods[key] = { start: period.start, end: period.end, locked: period.locked === true };
+    if (validDate_(date) && Array.isArray(input.assignments[date])) {
+      assignments[date] = Array.from(new Set(input.assignments[date].filter(function (id) { return ids[id]; })));
     }
   });
-  return { members: members, dates: cleanDates_(input.dates), availability: availability, assignments: assignments, teamSize: teamSize, periods: periods };
+  var periods = {};
+  Object.keys(input.periods || {}).forEach(function (month) {
+    var period = input.periods[month];
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(month) && period &&
+        validDate_(period.start) && validDate_(period.end) && period.start <= period.end) {
+      periods[month] = { start: period.start, end: period.end, locked: period.locked === true };
+    }
+  });
+  return { version: Number.isSafeInteger(input.version) && input.version >= 0 ? input.version : 0,
+    members: members, dates: cleanDates_(input.dates), availability: availability, assignments: assignments, periods: periods };
 }
-
 function findFile_() {
-  var folder = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty("FOLDER_ID"));
+  var id = PropertiesService.getScriptProperties().getProperty("FOLDER_ID");
+  if (!id) throw new Error("Configure FOLDER_ID nas propriedades do script.");
+  var folder = DriveApp.getFolderById(id);
   var files = folder.getFilesByName(FILE_NAME);
   return { folder: folder, file: files.hasNext() ? files.next() : null };
 }
-
 function readSchedule_() {
   var found = findFile_();
   if (!found.file) return sanitize_({});
-  try {
-    return sanitize_(JSON.parse(found.file.getBlob().getDataAsString("UTF-8")));
-  } catch (error) {
-    return sanitize_({});
-  }
+  return sanitize_(JSON.parse(found.file.getBlob().getDataAsString("UTF-8")));
 }
-
 function writeSchedule_(schedule) {
   var found = findFile_();
   var content = JSON.stringify(schedule, null, 2);
