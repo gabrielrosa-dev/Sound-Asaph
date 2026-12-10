@@ -389,13 +389,25 @@ function renderSetlist() {
   const session = repertoireSession;
   const selected = repertoireEntries(date, session);
   renderRepertoireChoices();
-  if (!selected.length) list.append(element("p", "hint", "Adicione músicas ao repertório pelo catálogo."));
-  for (const entry of selected) {
+  $("#setlist-count").textContent = `${selected.length} ${selected.length === 1 ? "música" : "músicas"}`;
+  if (!selected.length) {
+    const empty = element("div", "setlist-empty");
+    empty.append(element("span", "setlist-empty-icon", "♫"), element("strong", "", "Seu repertório começa aqui"),
+      element("p", "hint", "Adicione músicas do catálogo para preparar este turno."));
+    list.append(empty);
+  }
+  for (const [index, entry] of selected.entries()) {
     const song = songs.find(item => item.id === entry.id);
-    const row = element("div", "member-line");
-    if (song) row.append(button(song.title, "text-button", () => selectSong(song.id, entry)));
-    else row.append(element("span", "hint", `Música indisponível neste aparelho (${entry.id}). Atualize o catálogo.`));
-    if (profile?.role === "admin") row.append(button("Remover", "subtle", async () => {
+    const row = element("div", "setlist-row");
+    row.append(element("span", "setlist-number", String(index + 1).padStart(2, "0")));
+    if (song) {
+      const open = button("", "setlist-song", () => selectSong(song.id, entry));
+      const details = [song.artist || song.folder || "Cifra", `Tom ${transposeKey(song.key, entry.transpose || 0)}`];
+      if (entry.capo) details.push(`Capo ${entry.capo}`);
+      open.append(element("strong", "", song.title), element("span", "", details.join(" · ")));
+      row.append(open);
+    } else row.append(element("span", "setlist-unavailable", `Música indisponível neste aparelho (${entry.id}). Atualize o catálogo.`));
+    if (profile?.role === "admin") row.append(button("Remover", "subtle setlist-remove", async () => {
       await saveAdmin(next => { next.repertoires[date][session] = repertoireEntries(date, session).filter(item => item.id !== entry.id); });
       renderSetlist(); renderCatalog();
     }));

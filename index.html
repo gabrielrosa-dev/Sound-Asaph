@@ -25,7 +25,7 @@
 
   <main id="app" hidden>
     <section id="catalogo" class="page">
-      <div class="section-title"><div><p class="eyebrow">SUA BIBLIOTECA</p><h2>Catálogo <span id="song-count" class="count"></span></h2></div><div class="button-row"><button id="add-song" class="primary admin-only" type="button">＋ Buscar / adicionar música</button><button id="export-catalog" class="subtle admin-only" type="button">Exportar alterações</button></div></div>
+      <div class="section-title page-heading"><div><p class="eyebrow">SUA BIBLIOTECA</p><h1>Catálogo <span id="song-count" class="count"></span></h1><p class="page-description">Encontre cifras para cada momento.</p></div><div class="button-row"><button id="add-song" class="primary admin-only" type="button">＋ Buscar / adicionar música</button><button id="export-catalog" class="subtle admin-only" type="button">Exportar alterações</button></div></div>
       <div id="catalog-filters" class="button-row category-filters" aria-label="Categorias do catálogo">
         <button type="button" class="subtle active" data-category="all">Todas</button><button type="button" class="subtle" data-category="hinario">Hinário</button><button type="button" class="subtle" data-category="preparacao">Em preparação</button><button type="button" class="subtle" data-category="datas-especiais">Datas especiais</button>
       </div>
@@ -50,20 +50,40 @@
     </section>
 
     <section id="repertoire-view" class="page" hidden>
-      <div class="section-title"><div><p class="eyebrow">PLANEJAMENTO DO DOMINGO</p><h1>Repertório</h1></div></div>
-      <div class="schedule-head"><label>Domingo <input id="repertoire-date" type="date"></label></div>
-      <div id="repertoire-sessions" class="button-row category-filters" role="group" aria-label="Turno do repertório">
-        <button type="button" class="subtle active" data-session="morning" aria-pressed="true">Domingo · Manhã</button><button type="button" class="subtle" data-session="evening" aria-pressed="false">Domingo · Noite</button>
+      <div class="section-title page-heading"><div><p class="eyebrow">PLANEJAMENTO DO DOMINGO</p><h1>Repertório</h1><p class="page-description">Organize as músicas e prepare cada turno.</p></div></div>
+      <div class="repertoire-layout">
+        <div class="repertoire-main">
+          <section class="card repertoire-planning" aria-labelledby="repertoire-planning-title">
+            <div class="card-heading"><div><p class="eyebrow">PLANEJAMENTO</p><h2 id="repertoire-planning-title">Escolha o culto</h2></div></div>
+            <div class="repertoire-controls">
+              <label>Domingo <input id="repertoire-date" type="date"></label>
+              <div><span class="field-label">Turno</span><div id="repertoire-sessions" class="session-switch" role="group" aria-label="Turno do repertório">
+                <button type="button" class="subtle active" data-session="morning" aria-pressed="true">☀ <span>Manhã</span></button><button type="button" class="subtle" data-session="evening" aria-pressed="false">☾ <span>Noite</span></button>
+              </div></div>
+            </div>
+            <p class="hint">Selecione um domingo e o turno para organizar as músicas.</p>
+          </section>
+          <section class="card repertoire-list-card" aria-labelledby="repertoire-list-title">
+            <div class="card-heading"><div><p class="eyebrow">ORDEM DO CULTO</p><h2 id="repertoire-list-title">Músicas do turno</h2></div><span id="setlist-count" class="list-count" aria-live="polite"></span></div>
+            <a class="repertoire-add-link" href="#repertoire-add-card">＋ Adicionar música</a>
+            <div id="setlist-list"></div>
+            <button id="present-setlist" class="primary" type="button">⛶ Apresentar repertório</button>
+          </section>
+        </div>
+        <section id="repertoire-add-card" class="card repertoire-add-card" aria-labelledby="repertoire-add-title">
+          <div class="card-heading"><div><p class="eyebrow">MONTE SUA LISTA</p><h2 id="repertoire-add-title">Adicionar música</h2></div></div>
+          <p class="hint">Encontre uma música no catálogo e adicione ao turno selecionado.</p>
+          <label>Buscar no catálogo<input id="repertoire-song-search" type="search" placeholder="Nome ou artista"></label>
+          <label>Música<select id="repertoire-song-choice"></select></label>
+          <button id="repertoire-add" class="primary" type="button">＋ Adicionar ao turno</button>
+          <p class="hint repertoire-note">Para escolher outro tom ou capotraste, ajuste a música antes de adicioná-la pelo catálogo. Somente o líder pode alterar uma música já adicionada.</p>
+        </section>
       </div>
-      <p class="hint">Selecione o domingo e o turno para adicionar músicas.</p>
-      <div class="card"><h2>Adicionar música</h2><label>Buscar no catálogo<input id="repertoire-song-search" type="search" placeholder="Nome ou artista"></label><label>Música<select id="repertoire-song-choice"></select></label><button id="repertoire-add" class="subtle" type="button">＋ Adicionar ao turno</button><p class="hint">Para escolher outro tom ou capotraste, ajuste a música antes de adicioná-la pelo catálogo. Somente o líder pode alterar uma música já adicionada.</p></div>
-      <div id="setlist-list"></div>
-      <button id="present-setlist" class="primary" type="button">⛶ Apresentar repertório</button>
       <div id="legacy-setlist" class="card" hidden><h2>Lista anterior, sem data</h2><p class="hint">Abra uma música e adicione-a ao domingo e turno desejados.</p><div id="legacy-setlist-list"></div></div>
     </section>
 
     <section id="schedule-view" class="page" hidden>
-      <div class="section-title"><div><p class="eyebrow">SERVINDO JUNTOS</p><h1>Escalas</h1></div><button id="refresh-schedule" class="subtle" type="button">↻ Atualizar</button></div>
+      <div class="section-title page-heading"><div><p class="eyebrow">SERVINDO JUNTOS</p><h1>Escalas</h1><p class="page-description">Planeje as datas e acompanhe sua equipe.</p></div><button id="refresh-schedule" class="subtle" type="button">↻ Atualizar</button></div>
       <p id="schedule-status" class="notice" role="status"></p>
       <div class="schedule-head"><label>Mês <input id="schedule-month" type="month"></label><button id="copy-schedule" class="subtle" type="button">Copiar escala</button></div>
       <div id="schedule-admin" class="card admin-only">
