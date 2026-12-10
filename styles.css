@@ -103,7 +103,7 @@ input[type=date], input[type=month] { min-width: 0; }
 .dialog-body { padding: 28px; gap: 18px; }
 
 /* Repertório */
-.repertoire-layout { max-width: 800px; }
+#repertoire-view { max-width: 848px; }
 .repertoire-main { min-width: 0; display: grid; gap: 20px; }
 .repertoire-layout .card { margin: 0; }
 .card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
