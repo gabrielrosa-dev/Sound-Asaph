@@ -65,19 +65,11 @@
           </section>
           <section class="card repertoire-list-card" aria-labelledby="repertoire-list-title">
             <div class="card-heading"><div><p class="eyebrow">ORDEM DO CULTO</p><h2 id="repertoire-list-title">Músicas do turno</h2></div><span id="setlist-count" class="list-count" aria-live="polite"></span></div>
-            <a class="repertoire-add-link" href="#repertoire-add-card">＋ Adicionar música</a>
+            <button id="repertoire-go-catalog" class="text-button repertoire-add-link" type="button">＋ Adicionar pelo catálogo</button>
             <div id="setlist-list"></div>
             <button id="present-setlist" class="primary" type="button">⛶ Apresentar repertório</button>
           </section>
         </div>
-        <section id="repertoire-add-card" class="card repertoire-add-card" aria-labelledby="repertoire-add-title">
-          <div class="card-heading"><div><p class="eyebrow">MONTE SUA LISTA</p><h2 id="repertoire-add-title">Adicionar música</h2></div></div>
-          <p class="hint">Encontre uma música no catálogo e adicione ao turno selecionado.</p>
-          <label>Buscar no catálogo<input id="repertoire-song-search" type="search" placeholder="Nome ou artista"></label>
-          <label>Música<select id="repertoire-song-choice"></select></label>
-          <button id="repertoire-add" class="primary" type="button">＋ Adicionar ao turno</button>
-          <p class="hint repertoire-note">Para escolher outro tom ou capotraste, ajuste a música antes de adicioná-la pelo catálogo. Somente o líder pode alterar uma música já adicionada.</p>
-        </section>
       </div>
       <div id="legacy-setlist" class="card" hidden><h2>Lista anterior, sem data</h2><p class="hint">Abra uma música e adicione-a ao domingo e turno desejados.</p><div id="legacy-setlist-list"></div></div>
     </section>
@@ -132,7 +124,7 @@
     <div class="inline-form"><label>Pesquisar música, artista ou abrir link<input id="external-query" placeholder="Nome, artista ou link do Cifra Club"></label><button id="external-search" class="subtle" type="button">Buscar / abrir ↗</button></div>
     <div class="form-grid"><label>Título<input id="edit-title" required maxlength="160"></label><label>Artista<input id="edit-artist" maxlength="160"></label></div>
     <label>Tom original <input id="edit-key" placeholder="Ex.: G, F#m ou Bb"></label>
-    <label>Letra e acordes<textarea id="edit-lyrics" rows="12" required placeholder="[G]Letra com [D/F#]acordes"></textarea></label>
+    <div><label for="edit-lyrics">Letra e acordes</label><p class="hint section-help">Use os botões para marcar as partes da música na posição do cursor.</p><div id="section-buttons" class="button-row section-buttons" aria-label="Inserir seção da cifra"><button class="subtle" type="button" data-section="Intro">Intro</button><button class="subtle" type="button" data-section="Verso">Verso</button><button class="subtle" type="button" data-section="Pré-refrão">Pré-refrão</button><button class="subtle" type="button" data-section="Refrão">Refrão</button><button class="subtle" type="button" data-section="Interlúdio">Interlúdio</button><button class="subtle" type="button" data-section="Ponte">Ponte</button><button class="subtle" type="button" data-section="Final">Final</button></div><textarea id="edit-lyrics" rows="12" required placeholder="[Intro]&#10;[G]Letra com [D/F#]acordes"></textarea></div>
     <div class="button-row"><button id="normalize-song" class="subtle" type="button">Normalizar acordes</button><button class="primary" type="submit">Salvar neste aparelho</button></div>
     <p id="editor-error" class="error" role="alert"></p>
   </form></dialog>

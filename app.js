@@ -189,6 +189,44 @@ function normalizeText(text) {
   return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
+function catalogWords(song) {
+  const text = normalizeText(song.lyrics.replace(/\[[^\]]+\]/g, " "));
+  return new Set((text.match(/[a-z]{3,}/g) || []).filter(word =>
+    !["intro", "introducao", "verso", "estrofe", "refrao", "interludio", "ponte", "final"].includes(word)));
+}
+
+function sameCatalogSong(a, b) {
+  if (normalizeText(a.title).trim() !== normalizeText(b.title).trim()) return false;
+  const artistA = normalizeText(a.artist || "").trim();
+  const artistB = normalizeText(b.artist || "").trim();
+  if (artistA && artistB) return artistA === artistB;
+  const wordsA = catalogWords(a);
+  const wordsB = catalogWords(b);
+  if (Math.min(wordsA.size, wordsB.size) < 8) return false;
+  const common = [...wordsA].filter(word => wordsB.has(word)).length;
+  return common / Math.min(wordsA.size, wordsB.size) >= 0.7;
+}
+
+function catalogVersionScore(song) {
+  const changed = localSongs.some(item => item.id === song.id) || published.songs.some(item => item.id === song.id) ||
+    edits[song.id] || published.edits[song.id];
+  return (changed ? 1000000 : 0) + (song.lyrics.match(CHORD) || []).length * 100 +
+    Math.min(song.lyrics.length, 10000) + (song.artist ? 10 : 0);
+}
+
+function uniqueCatalogSongs(list) {
+  const groups = [];
+  for (const song of list) {
+    const group = groups.find(items => items.some(item => sameCatalogSong(item, song)) &&
+      !items.some(item => item.artist && song.artist &&
+        normalizeText(item.artist).trim() !== normalizeText(song.artist).trim()));
+    if (group) group.push(song);
+    else groups.push([song]);
+  }
+  return groups.map(group => group.reduce((best, song) =>
+    catalogVersionScore(song) > catalogVersionScore(best) ? song : best));
+}
+
 function rebuildCatalog() {
   const map = new Map();
   for (const song of [...bundled, ...published.songs, ...localSongs]) {
@@ -202,8 +240,8 @@ function rebuildCatalog() {
 
 function renderCatalog() {
   const query = normalizeText($("#search").value.trim());
-  const visible = songs.filter(song => normalizeText(`${song.title} ${song.artist || ""}`).includes(query) &&
-    (catalogCategory === "all" || song.category === catalogCategory));
+  const visible = uniqueCatalogSongs(songs.filter(song => normalizeText(`${song.title} ${song.artist || ""}`).includes(query) &&
+    (catalogCategory === "all" || song.category === catalogCategory)));
   $("#song-count").textContent = `· ${visible.length}`;
   const list = $("#song-list");
   list.replaceChildren();
@@ -250,8 +288,7 @@ function transposeChord(chord, steps) {
 function transposeKey(key, steps) {
   return key && KEY.test(key) ? transposeChord(key, steps) : "—";
 }
-function makeLyrics(container, text, steps, lyricsOnly) {
-  container.replaceChildren();
+function appendChords(container, text, steps, lyricsOnly) {
   let position = 0;
   for (const match of text.matchAll(CHORD)) {
     container.append(document.createTextNode(text.slice(position, match.index)));
@@ -259,6 +296,28 @@ function makeLyrics(container, text, steps, lyricsOnly) {
     position = match.index + match[0].length;
   }
   container.append(document.createTextNode(text.slice(position)));
+}
+function makeLyrics(container, text, steps, lyricsOnly, title = "") {
+  container.replaceChildren();
+  const lines = text.split("\n");
+  lines.forEach((line, index) => {
+    if (index === 0 && title && normalizeText(line.slice(0, title.length)) === normalizeText(title) &&
+        /^\s+(?:\[|\()?intro/i.test(line.slice(title.length))) {
+      container.append(document.createTextNode(line.slice(0, title.length) + "\n"));
+      line = line.slice(title.length).trimStart();
+    }
+    const heading = /^(\s*(?:\[|\()?(?:introdução|intro|verso|estrofe|pré[- ]?refrão|refrão|interlúdio|ponte|final|solo)(?:\s+\d+)?(?:\]|\))?\s*:?)(?=\s|$)/i.exec(line);
+    const remainder = heading ? line.slice(heading[0].length).trim() : "";
+    const chordLine = /^(?:\[?[A-G](?:#|b)?[a-zA-Z0-9+#b()/-]*\]?|[|,]|\(?\d+x\)?)(?:\s+(?:\[?[A-G](?:#|b)?[a-zA-Z0-9+#b()/-]*\]?|[|,]|\(?\d+x\)?))*$/i;
+    if (heading && (!remainder || chordLine.test(remainder))) {
+      container.append(element("span", "lyrics-section", heading[0].trim()));
+      if (remainder) container.append(document.createTextNode(" "));
+      appendChords(container, line.slice(heading[0].length), steps, lyricsOnly);
+    } else {
+      appendChords(container, line, steps, lyricsOnly);
+    }
+    if (index < lines.length - 1) container.append(document.createTextNode("\n"));
+  });
 }
 function currentSong() { return songs.find(song => song.id === currentId); }
 
@@ -272,7 +331,7 @@ function renderSong() {
   $("#key-summary").textContent = `Tom: ${transposeKey(song.key, transpose)}${capo ? ` · Formas: ${transposeKey(song.key, transpose - capo)} · Capo ${capo}` : ""}`;
   $("#setlist-toggle").textContent = "＋ Repertório";
   $("#lyrics").style.setProperty("--lyric-size", `${fontSize}px`);
-  makeLyrics($("#lyrics"), song.lyrics, transpose - capo, false);
+  makeLyrics($("#lyrics"), song.lyrics, transpose - capo, false, song.title);
 }
 function selectSong(id, entry) {
   if (!songs.some(song => song.id === id)) return;
@@ -328,6 +387,18 @@ function openEditor(song) {
 }
 $("#add-song").addEventListener("click", () => openEditor(null));
 $("#edit-song").addEventListener("click", () => openEditor(currentSong()));
+$("#section-buttons").addEventListener("click", event => {
+  const target = event.target.closest("[data-section]");
+  if (!target) return;
+  const input = $("#edit-lyrics");
+  const start = input.selectionStart;
+  const end = input.selectionEnd;
+  const before = start > 0 && input.value[start - 1] !== "\n" ? "\n" : "";
+  const existingNewline = input.value[end] === "\n";
+  input.setRangeText(`${before}[${target.dataset.section}]${existingNewline ? "" : "\n"}`, start, end, "end");
+  if (existingNewline) input.setSelectionRange(input.selectionEnd + 1, input.selectionEnd + 1);
+  input.focus();
+});
 $("#external-search").addEventListener("click", () => {
   const query = $("#external-query").value.trim();
   if (!query) { $("#editor-error").textContent = "Digite uma música ou artista para pesquisar."; return; }
@@ -388,7 +459,6 @@ function renderSetlist() {
   const date = $("#repertoire-date").value;
   const session = repertoireSession;
   const selected = repertoireEntries(date, session);
-  renderRepertoireChoices();
   $("#setlist-count").textContent = `${selected.length} ${selected.length === 1 ? "música" : "músicas"}`;
   if (!selected.length) {
     const empty = element("div", "setlist-empty");
@@ -428,27 +498,7 @@ function renderSetlist() {
     legacy.append(row);
   }
 }
-function renderRepertoireChoices() {
-  const choice = $("#repertoire-song-choice");
-  const previous = choice.value;
-  const query = normalizeText($("#repertoire-song-search").value.trim());
-  choice.replaceChildren(new Option("Selecione uma música...", ""));
-  songs.filter(song => normalizeText(`${song.title} ${song.artist || ""}`).includes(query))
-    .forEach(song => choice.append(new Option(`${song.title}${song.artist ? ` · ${song.artist}` : ""}`, song.id)));
-  if ([...choice.options].some(option => option.value === previous)) choice.value = previous;
-}
-$("#repertoire-song-search").addEventListener("input", renderRepertoireChoices);
-$("#repertoire-add").addEventListener("click", async () => {
-  const date = $("#repertoire-date").value;
-  const session = repertoireSession;
-  const id = $("#repertoire-song-choice").value;
-  if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
-  if (!id) { notify("Selecione uma música."); return; }
-  if (repertoireEntries(date, session).some(entry => entry.id === id)) { notify("A música já está neste turno."); return; }
-  if (await updateSchedule("addRepertoire", { date, session, entry: { id, transpose: 0, capo: 0 } })) {
-    renderSetlist(); renderCatalog(); notify("Música adicionada ao repertório.");
-  }
-});
+$("#repertoire-go-catalog").addEventListener("click", () => showPage("catalog"));
 function repertoireEntries(date, session) {
   return schedule.repertoires?.[date]?.[session] || [];
 }
@@ -550,7 +600,7 @@ function renderPresentation() {
   const lyrics = element("div", "lyrics");
   lyrics.style.setProperty("--lyric-size", `${presentFont}px`);
   const onlyLyrics = profile.vocals.length && !profile.instruments.length;
-  makeLyrics(lyrics, song.lyrics, entry.transpose - entry.capo, onlyLyrics);
+  makeLyrics(lyrics, song.lyrics, entry.transpose - entry.capo, onlyLyrics, song.title);
   content.append(element("p", "presentation-summary", `Tom: ${transposeKey(song.key, entry.transpose)}${entry.capo ? ` · Formas: ${transposeKey(song.key, entry.transpose - entry.capo)} · Capo ${entry.capo}` : ""}`), lyrics);
   $("#present-position").textContent = `${presentIndex + 1} / ${presentIds.length}`;
   $("#present-prev").disabled = presentIndex === 0;
