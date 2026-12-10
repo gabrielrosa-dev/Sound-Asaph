@@ -27,9 +27,8 @@
     <section id="catalogo" class="page">
       <div class="section-title"><div><p class="eyebrow">SUA BIBLIOTECA</p><h2>Catálogo <span id="song-count" class="count"></span></h2></div><div class="button-row"><button id="add-song" class="primary admin-only" type="button">＋ Buscar / adicionar música</button><button id="export-catalog" class="subtle admin-only" type="button">Exportar alterações</button></div></div>
       <div id="catalog-filters" class="button-row category-filters" aria-label="Categorias do catálogo">
-        <button type="button" class="subtle active" data-category="all">Todas</button><button type="button" class="subtle" data-category="hinario">Hinário</button><button type="button" class="subtle" data-category="preparacao">Em preparação</button><button type="button" class="subtle" data-category="datas-especiais">Datas especiais</button><button type="button" class="subtle" data-category="morning">Domingo · Manhã</button><button type="button" class="subtle" data-category="evening">Domingo · Noite</button>
+        <button type="button" class="subtle active" data-category="all">Todas</button><button type="button" class="subtle" data-category="hinario">Hinário</button><button type="button" class="subtle" data-category="preparacao">Em preparação</button><button type="button" class="subtle" data-category="datas-especiais">Datas especiais</button>
       </div>
-      <p id="catalog-date" class="hint" hidden></p>
       <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Buscar música ou artista" autocomplete="off" aria-label="Buscar música ou artista"></label>
       <div id="song-list" class="song-list"></div>
       <p id="catalog-status" class="hint" role="status"></p>
@@ -52,7 +51,10 @@
 
     <section id="repertoire-view" class="page" hidden>
       <div class="section-title"><div><p class="eyebrow">PLANEJAMENTO DO DOMINGO</p><h1>Repertório</h1></div></div>
-      <div class="schedule-head"><label>Domingo <input id="repertoire-date" type="date"></label><label>Turno <select id="repertoire-session"><option value="morning">Manhã</option><option value="evening">Noite</option></select></label></div>
+      <div class="schedule-head"><label>Domingo <input id="repertoire-date" type="date"></label></div>
+      <div id="repertoire-sessions" class="button-row category-filters" role="group" aria-label="Turno do repertório">
+        <button type="button" class="subtle active" data-session="morning" aria-pressed="true">Domingo · Manhã</button><button type="button" class="subtle" data-session="evening" aria-pressed="false">Domingo · Noite</button>
+      </div>
       <p class="hint">Selecione o domingo e o turno. O líder pode adicionar músicas pelo catálogo.</p>
       <div class="card admin-only"><h2>Adicionar música</h2><label>Buscar no catálogo<input id="repertoire-song-search" type="search" placeholder="Nome ou artista"></label><label>Música<select id="repertoire-song-choice"></select></label><button id="repertoire-add" class="subtle" type="button">＋ Adicionar ao turno</button><p class="hint">Para escolher outro tom ou capotraste, abra a música depois de adicioná-la e salve-a novamente.</p></div>
       <div id="setlist-list"></div>

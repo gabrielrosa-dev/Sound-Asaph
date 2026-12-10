@@ -39,6 +39,7 @@ let presentIds = [];
 let presentEntries = [];
 let presentIndex = 0;
 let catalogCategory = "all";
+let repertoireSession = "morning";
 let instrumentPriority = [];
 let vocalPriority = [];
 let timer = null;
@@ -200,13 +201,8 @@ function rebuildCatalog() {
 
 function renderCatalog() {
   const query = normalizeText($("#search").value.trim());
-  const date = $("#repertoire-date").value;
-  const selectedIds = new Set(repertoireEntries(date, catalogCategory).map(entry => entry.id));
-  $("#catalog-date").hidden = !["morning", "evening"].includes(catalogCategory);
-  $("#catalog-date").textContent = `Domingo selecionado: ${date ? dateLabel(date) : "escolha uma data em Repertório"}.`;
   const visible = songs.filter(song => normalizeText(`${song.title} ${song.artist || ""}`).includes(query) &&
-    (catalogCategory === "all" || (["morning", "evening"].includes(catalogCategory)
-      ? selectedIds.has(song.id) : song.category === catalogCategory)));
+    (catalogCategory === "all" || song.category === catalogCategory));
   $("#song-count").textContent = `· ${visible.length}`;
   const list = $("#song-list");
   list.replaceChildren();
@@ -294,7 +290,7 @@ $("#font-up").addEventListener("click", () => { fontSize = Math.min(36, fontSize
 $("#setlist-toggle").addEventListener("click", async () => {
   if (apiUrl) await loadSchedule();
   $("#add-date-repertoire").value = $("#repertoire-date").value;
-  $("#add-session").value = $("#repertoire-session").value;
+  $("#add-session").value = repertoireSession;
   $("#add-to-repertoire").showModal();
 });
 
@@ -389,7 +385,7 @@ function renderSetlist() {
   const list = $("#setlist-list");
   list.replaceChildren();
   const date = $("#repertoire-date").value;
-  const session = $("#repertoire-session").value;
+  const session = repertoireSession;
   const selected = repertoireEntries(date, session);
   renderRepertoireChoices();
   if (!selected.length) list.append(element("p", "hint", "Adicione músicas ao repertório pelo catálogo."));
@@ -431,7 +427,7 @@ function renderRepertoireChoices() {
 $("#repertoire-song-search").addEventListener("input", renderRepertoireChoices);
 $("#repertoire-add").addEventListener("click", async () => {
   const date = $("#repertoire-date").value;
-  const session = $("#repertoire-session").value;
+  const session = repertoireSession;
   const id = $("#repertoire-song-choice").value;
   if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
   if (!id) { notify("Selecione uma música."); return; }
@@ -465,7 +461,7 @@ $("#confirm-add-repertoire").addEventListener("click", async () => {
   });
   if (!saved) return;
   $("#repertoire-date").value = date;
-  $("#repertoire-session").value = session;
+  setRepertoireSession(session);
   $("#add-to-repertoire").close();
   renderCatalog();
   notify("Música e ajustes salvos no repertório.");
@@ -475,19 +471,33 @@ $("#nav-repertoire").addEventListener("click", async () => {
   await loadSchedule();
   renderSetlist();
 });
-$("#repertoire-date").addEventListener("change", () => { renderSetlist(); renderCatalog(); });
-$("#repertoire-session").addEventListener("change", renderSetlist);
+function setRepertoireSession(session) {
+  repertoireSession = session;
+  $$("#repertoire-sessions [data-session]").forEach(node => {
+    const active = node.dataset.session === session;
+    node.classList.toggle("active", active);
+    node.setAttribute("aria-pressed", String(active));
+  });
+}
+$("#repertoire-date").addEventListener("change", renderSetlist);
+$("#repertoire-sessions").addEventListener("click", event => {
+  const target = event.target.closest("[data-session]");
+  if (!target) return;
+  setRepertoireSession(target.dataset.session);
+  renderSetlist();
+});
 $("#nav-cult").addEventListener("click", async () => {
   await loadSchedule();
   $("#cult-date").value = $("#repertoire-date").value;
-  $("#cult-session").value = $("#repertoire-session").value;
+  $("#cult-session").value = repertoireSession;
   $("#cult-dialog").showModal();
 });
 $("#start-cult").addEventListener("click", () => {
   const date = $("#cult-date").value;
   if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
   $("#repertoire-date").value = date;
-  $("#repertoire-session").value = $("#cult-session").value;
+  setRepertoireSession($("#cult-session").value);
+  renderSetlist();
   const entries = repertoireEntries(date, $("#cult-session").value);
   if (openPresentation(entries)) $("#cult-dialog").close();
 });
@@ -560,7 +570,7 @@ $("#presentation-button").addEventListener("click", () => openPresentation([{ id
 $("#present-setlist").addEventListener("click", () => {
   const date = $("#repertoire-date").value;
   if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
-  openPresentation(repertoireEntries(date, $("#repertoire-session").value));
+  openPresentation(repertoireEntries(date, repertoireSession));
 });
 $("#present-close").addEventListener("click", closePresentation);
 $("#present-prev").addEventListener("click", () => { if (presentIndex > 0) { stopScroll(); presentIndex--; renderPresentation(); } });
