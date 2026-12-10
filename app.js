@@ -18,7 +18,7 @@ const ENHARMONIC = { Db: "C#", Eb: "D#", Gb: "F#", Ab: "G#", Bb: "A#", Cb: "B", 
 const CHORD = /\[([A-G](?:#|b)?(?:[^/\]\s]+)?(?:\/[A-G](?:#|b)?)?)\]/g;
 const KEY = /^[A-G](?:#|b)?(?:m|min|maj|sus|dim|aug)?$/;
 const apiUrl = (window.SOUND_ASAPH_CONFIG || {}).scheduleApiUrl || "";
-const emptySchedule = () => ({ version: 0, members: [], dates: [], availability: {}, assignments: {}, periods: {} });
+const emptySchedule = () => ({ version: 0, members: [], dates: [], availability: {}, assignments: {}, periods: {}, repertoires: {} });
 
 let profile = readStored(KEYS.profile, null);
 let localSongs = readStored(KEYS.local, []);
@@ -36,12 +36,17 @@ let transpose = 0;
 let fontSize = 17;
 let presentFont = 22;
 let presentIds = [];
+let presentEntries = [];
 let presentIndex = 0;
+let catalogCategory = "all";
+let instrumentPriority = [];
+let vocalPriority = [];
 let timer = null;
 let timerTarget = null;
 let audioUrls = [];
 let schedulePassword = "";
 let scheduleBusy = false;
+let scheduleSupportsRepertoires = !apiUrl;
 let toastTimer;
 
 function readStored(key, fallback) {
@@ -75,8 +80,12 @@ function validProfile(value) {
   return value && typeof value.id === "string" && typeof value.name === "string" && value.name.trim() &&
     ["member", "admin"].includes(value.role) && Array.isArray(value.instruments) &&
     value.instruments.every(item => INSTRUMENTS.includes(item)) &&
-    (value.vocal === "" || VOCALS.includes(value.vocal)) &&
-    (value.instruments.length > 0 || value.vocal);
+    Array.isArray(value.vocals) && value.vocals.every(item => VOCALS.includes(item)) &&
+    (value.instruments.length > 0 || value.vocals.length > 0);
+}
+
+if (profile && !Array.isArray(profile.vocals) && (profile.vocal === "" || VOCALS.includes(profile.vocal))) {
+  profile = { ...profile, vocals: profile.vocal ? [profile.vocal] : [] };
 }
 
 function element(tag, className, text) {
@@ -98,7 +107,9 @@ function showPage(name) {
   $("#catalogo").hidden = name !== "catalog";
   $("#song-view").hidden = name !== "song";
   $("#schedule-view").hidden = name !== "schedule";
-  $("#nav-catalog").classList.toggle("active", name !== "schedule");
+  $("#repertoire-view").hidden = name !== "repertoire";
+  $("#nav-catalog").classList.toggle("active", name === "catalog" || name === "song");
+  $("#nav-repertoire").classList.toggle("active", name === "repertoire");
   $("#nav-schedule").classList.toggle("active", name === "schedule");
   window.scrollTo(0, 0);
 }
@@ -107,12 +118,39 @@ function openProfile() {
   const existing = validProfile(profile) ? profile : null;
   $("#profile-name").value = existing?.name || "";
   $("#profile-role").value = existing?.role || "member";
+  instrumentPriority = [...(existing?.instruments || [])];
+  vocalPriority = [...(existing?.vocals || [])];
   $$("[name=instrument]").forEach(input => { input.checked = !!existing?.instruments.includes(input.value); });
-  $$("[name=vocal]").forEach(input => { input.checked = input.value === (existing?.vocal || ""); });
+  $$("[name=vocal]").forEach(input => { input.checked = !!existing?.vocals.includes(input.value); });
+  renderPriorities();
   $("#cancel-profile").hidden = !existing;
   $("#profile-error").textContent = "";
   if (!$("#profile-dialog").open) $("#profile-dialog").showModal();
 }
+
+function renderPriorities() {
+  for (const [name, order] of [["instrument", instrumentPriority], ["vocal", vocalPriority]]) {
+    const container = $(`#${name}-priority`);
+    container.replaceChildren();
+    if (order.length < 2) continue;
+    container.append(element("p", "hint", "Prioridade: a primeira função é a preferida."));
+    order.forEach((value, index) => {
+      const row = element("div", "priority-row");
+      const up = button("↑", "subtle", () => { [order[index - 1], order[index]] = [order[index], order[index - 1]]; renderPriorities(); });
+      const down = button("↓", "subtle", () => { [order[index], order[index + 1]] = [order[index + 1], order[index]]; renderPriorities(); });
+      up.disabled = index === 0; down.disabled = index === order.length - 1;
+      up.setAttribute("aria-label", `Subir ${value}`); down.setAttribute("aria-label", `Descer ${value}`);
+      row.append(element("span", "", `${index + 1}. ${value}`), up, down);
+      container.append(row);
+    });
+  }
+}
+$$("[name=instrument], [name=vocal]").forEach(input => input.addEventListener("change", () => {
+  const order = input.name === "instrument" ? instrumentPriority : vocalPriority;
+  if (input.checked) order.push(input.value);
+  else order.splice(order.indexOf(input.value), 1);
+  renderPriorities();
+}));
 
 function applyProfile() {
   $("#app").hidden = !validProfile(profile);
@@ -122,10 +160,10 @@ function applyProfile() {
 
 $("#profile-form").addEventListener("submit", event => {
   event.preventDefault();
-  const instruments = $$("[name=instrument]:checked").map(input => input.value);
-  const vocal = $("[name=vocal]:checked")?.value || "";
+  const instruments = [...instrumentPriority];
+  const vocals = [...vocalPriority];
   const next = { id: profile?.id || crypto.randomUUID(), name: $("#profile-name").value.trim(),
-    role: $("#profile-role").value, instruments, vocal };
+    role: $("#profile-role").value, instruments, vocals };
   if (!validProfile(next)) {
     $("#profile-error").textContent = "Informe seu nome e pelo menos um instrumento ou vocal.";
     return;
@@ -141,7 +179,6 @@ $("#profile-form").addEventListener("submit", event => {
 $("#profile-dialog").addEventListener("cancel", event => { if (!validProfile(profile)) event.preventDefault(); });
 $("#cancel-profile").addEventListener("click", () => $("#profile-dialog").close());
 $("#profile-button").addEventListener("click", openProfile);
-$("#nav-profile").addEventListener("click", openProfile);
 $("#nav-catalog").addEventListener("click", () => showPage("catalog"));
 $("#back-catalog").addEventListener("click", () => showPage("catalog"));
 $$("[data-close]").forEach(node => node.addEventListener("click", () => $(`#${node.dataset.close}`).close()));
@@ -163,9 +200,14 @@ function rebuildCatalog() {
 
 function renderCatalog() {
   const query = normalizeText($("#search").value.trim());
-  const visible = songs.filter(song => normalizeText(`${song.title} ${song.artist || ""}`).includes(query));
-  $("#song-count").textContent = `· ${songs.length}`;
-  $("#setlist-count").textContent = setlist.filter(id => songs.some(song => song.id === id)).length;
+  const date = $("#repertoire-date").value;
+  const selectedIds = new Set(repertoireEntries(date, catalogCategory).map(entry => entry.id));
+  $("#catalog-date").hidden = !["morning", "evening"].includes(catalogCategory);
+  $("#catalog-date").textContent = `Domingo selecionado: ${date ? dateLabel(date) : "escolha uma data em Repertório"}.`;
+  const visible = songs.filter(song => normalizeText(`${song.title} ${song.artist || ""}`).includes(query) &&
+    (catalogCategory === "all" || (["morning", "evening"].includes(catalogCategory)
+      ? selectedIds.has(song.id) : song.category === catalogCategory)));
+  $("#song-count").textContent = `· ${visible.length}`;
   const list = $("#song-list");
   list.replaceChildren();
   if (!visible.length) list.append(element("p", "hint", "Nenhuma música encontrada."));
@@ -178,6 +220,13 @@ function renderCatalog() {
   }
 }
 $("#search").addEventListener("input", renderCatalog);
+$("#catalog-filters").addEventListener("click", event => {
+  const target = event.target.closest("[data-category]");
+  if (!target) return;
+  catalogCategory = target.dataset.category;
+  $$("#catalog-filters [data-category]").forEach(node => node.classList.toggle("active", node === target));
+  renderCatalog();
+});
 $("#export-catalog").addEventListener("click", () => {
   if (profile?.role !== "admin") return;
   const allSongs = new Map([...published.songs, ...localSongs].map(song => [song.id, song]));
@@ -224,15 +273,15 @@ function renderSong() {
   $("#song-artist").textContent = song.artist || song.folder || "CIFRA";
   $("#current-key").textContent = transposeKey(song.key, transpose);
   $("#key-summary").textContent = `Tom: ${transposeKey(song.key, transpose)}${capo ? ` · Formas: ${transposeKey(song.key, transpose - capo)} · Capo ${capo}` : ""}`;
-  $("#setlist-toggle").textContent = setlist.includes(song.id) ? "✓ No repertório" : "＋ Repertório";
+  $("#setlist-toggle").textContent = "＋ Repertório";
   $("#lyrics").style.setProperty("--lyric-size", `${fontSize}px`);
   makeLyrics($("#lyrics"), song.lyrics, transpose - capo, false);
 }
-function selectSong(id) {
+function selectSong(id, entry) {
   if (!songs.some(song => song.id === id)) return;
   currentId = id;
-  transpose = 0;
-  $("#capo").value = "0";
+  transpose = entry?.transpose || 0;
+  $("#capo").value = String(entry?.capo || 0);
   showPage("song");
   renderSong();
   renderAudio(currentSong()).catch(error => notify(`Áudios: ${error.message}`));
@@ -242,10 +291,11 @@ $("#transpose-up").addEventListener("click", () => { transpose++; renderSong(); 
 $("#capo").addEventListener("change", renderSong);
 $("#font-down").addEventListener("click", () => { fontSize = Math.max(12, fontSize - 1); renderSong(); });
 $("#font-up").addEventListener("click", () => { fontSize = Math.min(36, fontSize + 1); renderSong(); });
-$("#setlist-toggle").addEventListener("click", () => {
-  const next = setlist.includes(currentId) ? setlist.filter(id => id !== currentId) : [...setlist, currentId];
-  try { persist(KEYS.setlist, next); setlist = next; renderSong(); renderCatalog(); }
-  catch (error) { notify(error.message); }
+$("#setlist-toggle").addEventListener("click", async () => {
+  if (apiUrl) await loadSchedule();
+  $("#add-date-repertoire").value = $("#repertoire-date").value;
+  $("#add-session").value = $("#repertoire-session").value;
+  $("#add-to-repertoire").showModal();
 });
 
 function normalizeLyrics(value) {
@@ -338,18 +388,109 @@ $("#delete-song").addEventListener("click", () => {
 function renderSetlist() {
   const list = $("#setlist-list");
   list.replaceChildren();
-  const selected = setlist.map(id => songs.find(song => song.id === id)).filter(Boolean);
+  const date = $("#repertoire-date").value;
+  const session = $("#repertoire-session").value;
+  const selected = repertoireEntries(date, session);
+  renderRepertoireChoices();
   if (!selected.length) list.append(element("p", "hint", "Adicione músicas ao repertório pelo catálogo."));
-  for (const song of selected) {
+  for (const entry of selected) {
+    const song = songs.find(item => item.id === entry.id);
     const row = element("div", "member-line");
-    row.append(element("span", "", song.title), button("Remover", "subtle", () => {
-      try { const next = setlist.filter(id => id !== song.id); persist(KEYS.setlist, next); setlist = next; renderSetlist(); renderCatalog(); }
-      catch (error) { notify(error.message); }
+    if (song) row.append(button(song.title, "text-button", () => selectSong(song.id, entry)));
+    else row.append(element("span", "hint", `Música indisponível neste aparelho (${entry.id}). Atualize o catálogo.`));
+    if (profile?.role === "admin") row.append(button("Remover", "subtle", async () => {
+      await saveAdmin(next => { next.repertoires[date][session] = repertoireEntries(date, session).filter(item => item.id !== entry.id); });
+      renderSetlist(); renderCatalog();
     }));
     list.append(row);
   }
+  const legacy = $("#legacy-setlist-list");
+  legacy.replaceChildren();
+  $("#legacy-setlist").hidden = !setlist.length;
+  for (const id of setlist) {
+    const song = songs.find(item => item.id === id);
+    const row = element("div", "member-line");
+    if (song) row.append(button(song.title, "text-button", () => selectSong(id)));
+    else row.append(element("span", "hint", `Música indisponível (${id})`));
+    row.append(button("Remover da lista antiga", "subtle", () => {
+      try { const next = setlist.filter(item => item !== id); persist(KEYS.setlist, next); setlist = next; renderSetlist(); }
+      catch (error) { notify(error.message); }
+    }));
+    legacy.append(row);
+  }
 }
-$("#show-setlist").addEventListener("click", () => { renderSetlist(); $("#setlist-dialog").showModal(); });
+function renderRepertoireChoices() {
+  const choice = $("#repertoire-song-choice");
+  const previous = choice.value;
+  const query = normalizeText($("#repertoire-song-search").value.trim());
+  choice.replaceChildren(new Option("Selecione uma música...", ""));
+  songs.filter(song => normalizeText(`${song.title} ${song.artist || ""}`).includes(query))
+    .forEach(song => choice.append(new Option(`${song.title}${song.artist ? ` · ${song.artist}` : ""}`, song.id)));
+  if ([...choice.options].some(option => option.value === previous)) choice.value = previous;
+}
+$("#repertoire-song-search").addEventListener("input", renderRepertoireChoices);
+$("#repertoire-add").addEventListener("click", async () => {
+  const date = $("#repertoire-date").value;
+  const session = $("#repertoire-session").value;
+  const id = $("#repertoire-song-choice").value;
+  if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
+  if (!id) { notify("Selecione uma música."); return; }
+  if (repertoireEntries(date, session).some(entry => entry.id === id)) { notify("A música já está neste turno."); return; }
+  if (await saveAdmin(next => {
+    const existing = next.repertoires[date] || { morning: [], evening: [] };
+    existing[session].push({ id, transpose: 0, capo: 0 });
+    next.repertoires[date] = existing;
+  })) { renderSetlist(); renderCatalog(); notify("Música adicionada ao repertório."); }
+});
+function repertoireEntries(date, session) {
+  return schedule.repertoires?.[date]?.[session] || [];
+}
+function isSunday(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T12:00:00`);
+  return !Number.isNaN(date.getTime()) && date.getDay() === 0;
+}
+$("#confirm-add-repertoire").addEventListener("click", async () => {
+  if (profile?.role !== "admin") return;
+  const date = $("#add-date-repertoire").value;
+  const session = $("#add-session").value;
+  if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
+  const entry = { id: currentId, transpose, capo: Number($("#capo").value) };
+  const saved = await saveAdmin(next => {
+    const existing = next.repertoires[date] || { morning: [], evening: [] };
+    const entries = existing[session] || [];
+    const index = entries.findIndex(item => item.id === entry.id);
+    if (index >= 0) entries[index] = entry; else entries.push(entry);
+    next.repertoires[date] = { ...existing, [session]: entries };
+  });
+  if (!saved) return;
+  $("#repertoire-date").value = date;
+  $("#repertoire-session").value = session;
+  $("#add-to-repertoire").close();
+  renderCatalog();
+  notify("Música e ajustes salvos no repertório.");
+});
+$("#nav-repertoire").addEventListener("click", async () => {
+  showPage("repertoire");
+  await loadSchedule();
+  renderSetlist();
+});
+$("#repertoire-date").addEventListener("change", () => { renderSetlist(); renderCatalog(); });
+$("#repertoire-session").addEventListener("change", renderSetlist);
+$("#nav-cult").addEventListener("click", async () => {
+  await loadSchedule();
+  $("#cult-date").value = $("#repertoire-date").value;
+  $("#cult-session").value = $("#repertoire-session").value;
+  $("#cult-dialog").showModal();
+});
+$("#start-cult").addEventListener("click", () => {
+  const date = $("#cult-date").value;
+  if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
+  $("#repertoire-date").value = date;
+  $("#repertoire-session").value = $("#cult-session").value;
+  const entries = repertoireEntries(date, $("#cult-session").value);
+  if (openPresentation(entries)) $("#cult-dialog").close();
+});
 
 function stopScroll() {
   if (timer !== null) clearInterval(timer);
@@ -379,42 +520,62 @@ function toggleScroll(target) {
 $("#scroll-button").addEventListener("click", () => toggleScroll(window));
 $("#present-scroll").addEventListener("click", () => toggleScroll($("#presentation")));
 function renderPresentation() {
-  const song = songs.find(item => item.id === presentIds[presentIndex]);
+  const entry = presentEntries[presentIndex];
+  const song = songs.find(item => item.id === entry.id);
   if (!song) return;
   const content = $("#present-content");
   content.replaceChildren(element("h1", "", song.title));
   const lyrics = element("div", "lyrics");
   lyrics.style.setProperty("--lyric-size", `${presentFont}px`);
-  const onlyLyrics = profile.vocal && !profile.instruments.length;
-  makeLyrics(lyrics, song.lyrics, song.id === currentId ? transpose - Number($("#capo").value) : 0, onlyLyrics);
-  content.append(lyrics);
+  const onlyLyrics = profile.vocals.length && !profile.instruments.length;
+  makeLyrics(lyrics, song.lyrics, entry.transpose - entry.capo, onlyLyrics);
+  content.append(element("p", "presentation-summary", `Tom: ${transposeKey(song.key, entry.transpose)}${entry.capo ? ` · Formas: ${transposeKey(song.key, entry.transpose - entry.capo)} · Capo ${entry.capo}` : ""}`), lyrics);
   $("#present-position").textContent = `${presentIndex + 1} / ${presentIds.length}`;
   $("#present-prev").disabled = presentIndex === 0;
   $("#present-next").disabled = presentIndex === presentIds.length - 1;
   $("#presentation").scrollTop = 0;
 }
-async function openPresentation(ids) {
-  presentIds = ids.filter(id => songs.some(song => song.id === id));
-  if (!presentIds.length) { notify("Adicione músicas ao repertório primeiro."); return; }
+function openPresentation(entries) {
+  if (!entries.length) { notify("Adicione músicas ao repertório primeiro."); return false; }
+  if (entries.some(entry => !songs.some(song => song.id === entry.id))) {
+    notify("Há músicas indisponíveis neste aparelho. Atualize o catálogo antes de apresentar.");
+    return false;
+  }
+  presentEntries = entries;
+  presentIds = entries.map(entry => entry.id);
   presentIndex = 0;
-  if ($("#setlist-dialog").open) $("#setlist-dialog").close();
   $("#presentation").hidden = false;
   renderPresentation();
   if (document.documentElement.requestFullscreen) {
-    try { await document.documentElement.requestFullscreen(); }
-    catch (error) { console.warn("Tela cheia indisponível; apresentação aberta na página.", error); }
+    document.documentElement.requestFullscreen().catch(error => console.warn("Tela cheia indisponível; apresentação aberta na página.", error));
   }
+  return true;
 }
 function closePresentation() {
   stopScroll();
   $("#presentation").hidden = true;
   if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(error => console.warn(error));
 }
-$("#presentation-button").addEventListener("click", () => openPresentation([currentId]));
-$("#present-setlist").addEventListener("click", () => openPresentation(setlist));
+$("#presentation-button").addEventListener("click", () => openPresentation([{ id: currentId, transpose, capo: Number($("#capo").value) }]));
+$("#present-setlist").addEventListener("click", () => {
+  const date = $("#repertoire-date").value;
+  if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
+  openPresentation(repertoireEntries(date, $("#repertoire-session").value));
+});
 $("#present-close").addEventListener("click", closePresentation);
 $("#present-prev").addEventListener("click", () => { if (presentIndex > 0) { stopScroll(); presentIndex--; renderPresentation(); } });
 $("#present-next").addEventListener("click", () => { if (presentIndex < presentIds.length - 1) { stopScroll(); presentIndex++; renderPresentation(); } });
+let touchStart = null;
+$("#present-content").addEventListener("touchstart", event => {
+  if (event.touches.length === 1) touchStart = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+}, { passive: true });
+$("#present-content").addEventListener("touchend", event => {
+  if (!touchStart || event.changedTouches.length !== 1) { touchStart = null; return; }
+  const dx = event.changedTouches[0].clientX - touchStart.x;
+  const dy = event.changedTouches[0].clientY - touchStart.y;
+  touchStart = null;
+  if (Math.abs(dx) >= 70 && Math.abs(dx) > Math.abs(dy) * 1.5) $(dx < 0 ? "#present-next" : "#present-prev").click();
+}, { passive: true });
 $("#present-font-down").addEventListener("click", () => { presentFont = Math.max(14, presentFont - 2); renderPresentation(); });
 $("#present-font-up").addEventListener("click", () => { presentFont = Math.min(48, presentFont + 2); renderPresentation(); });
 document.addEventListener("keydown", event => { if (event.key === "Escape" && !$("#presentation").hidden) closePresentation(); });
@@ -495,7 +656,8 @@ function normalizeSchedule(value) {
     dates: Array.isArray(value.dates) ? value.dates : [],
     availability: value.availability && typeof value.availability === "object" ? value.availability : {},
     assignments: value.assignments && typeof value.assignments === "object" ? value.assignments : {},
-    periods: value.periods && typeof value.periods === "object" ? value.periods : {}
+    periods: value.periods && typeof value.periods === "object" ? value.periods : {},
+    repertoires: value.repertoires && typeof value.repertoires === "object" ? value.repertoires : {}
   };
 }
 schedule = normalizeSchedule(schedule);
@@ -520,7 +682,7 @@ function dateLabel(date) {
 }
 function memberRoles(member) {
   if (Array.isArray(member.instruments)) {
-    const roles = [...member.instruments, ...(member.vocal ? [member.vocal] : [])];
+    const roles = [...member.instruments, ...(Array.isArray(member.vocals) ? member.vocals : (member.vocal ? [member.vocal] : []))];
     if (roles.length || !member.role) return roles;
   }
   return String(member.role || "").split(/[,;+]/).map(role => role.trim()).filter(Boolean);
@@ -549,9 +711,11 @@ async function loadSchedule() {
     if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
     const result = await response.json();
     if (result.error) throw new Error(result.error);
+    scheduleSupportsRepertoires = Object.prototype.hasOwnProperty.call(result, "repertoires");
     cacheSchedule(normalizeSchedule(result));
-    scheduleStatus("Escala compartilhada atualizada. Alterações exigem conexão.");
+    scheduleStatus(scheduleSupportsRepertoires ? "Escala compartilhada atualizada. Alterações exigem conexão." : "Atualize e reimplante o Apps Script antes de salvar repertórios ou perfis com vários vocais.");
   } catch (error) {
+    scheduleSupportsRepertoires = false;
     console.error("Falha ao carregar escala compartilhada.", error);
     scheduleStatus(`Sem acesso à escala compartilhada: ${error.message}. Exibindo a última cópia local; alterações não serão enviadas offline.`);
   }
@@ -563,6 +727,7 @@ async function updateSchedule(kind, data) {
   try {
     let updated;
     if (apiUrl) {
+      if (!scheduleSupportsRepertoires) throw new Error("Atualize e reimplante o Apps Script e conecte-se à escala antes de salvar.");
       if (kind === "save") {
         schedulePassword ||= prompt("Senha de líder configurada no Apps Script:") || "";
         if (!schedulePassword) throw new Error("Informe a senha de líder para salvar a escala.");
@@ -598,18 +763,19 @@ async function updateSchedule(kind, data) {
   } finally { scheduleBusy = false; }
 }
 async function registerMember() {
-  const member = { id: profile.id, name: profile.name, instruments: profile.instruments, vocal: profile.vocal };
+  const member = { id: profile.id, name: profile.name, instruments: profile.instruments, vocals: profile.vocals };
   const old = schedule.members.find(item => item.id === member.id);
-  if (old && JSON.stringify({ id: old.id, name: old.name, instruments: old.instruments, vocal: old.vocal }) === JSON.stringify(member)) return true;
+  if (old && JSON.stringify({ id: old.id, name: old.name, instruments: old.instruments, vocals: old.vocals }) === JSON.stringify(member)) return true;
   return updateSchedule("register", { member });
 }
 async function saveAdmin(mutator) {
-  if (profile?.role !== "admin") return;
+  if (profile?.role !== "admin") return false;
   const next = structuredClone(schedule);
   mutator(next);
-  await updateSchedule("save", { expectedVersion: schedule.version, schedule: next });
+  return updateSchedule("save", { expectedVersion: schedule.version, schedule: next });
 }
 function renderSchedule() {
+  if (!validProfile(profile)) return;
   const month = $("#schedule-month").value;
   const period = schedule.periods[month];
   $("#period-start").value = period?.start || "";
@@ -623,6 +789,11 @@ function renderSchedule() {
     const header = element("div", "schedule-day-header");
     const title = element("strong", "", dateLabel(date));
     header.append(title);
+    if (isSunday(date)) header.append(button("Repertório", "subtle", () => {
+      $("#repertoire-date").value = date;
+      showPage("repertoire");
+      renderSetlist();
+    }));
     if (schedule.dates.includes(date) && profile?.role === "admin") {
       header.append(button("Remover data", "subtle", () => {
         if (!confirm("Remover esta data especial e sua escala?")) return;
@@ -722,14 +893,19 @@ $("#generate-schedule").addEventListener("click", () => {
       availableRoles.sort((a, b) => candidates.filter(member => memberRoles(member).includes(a)).length -
         candidates.filter(member => memberRoles(member).includes(b)).length);
       for (const role of availableRoles) {
-        if (selected.some(member => memberRoles(member).includes(role))) continue;
         const eligible = candidates.filter(member => !selected.includes(member) && memberRoles(member).includes(role))
-          .sort((a, b) => counts[a.id] - counts[b.id] || a.name.localeCompare(b.name, "pt-BR"));
+          .sort((a, b) => rolePriority(a, role) - rolePriority(b, role) ||
+            counts[a.id] - counts[b.id] || a.name.localeCompare(b.name, "pt-BR"));
         if (eligible.length) { selected.push(eligible[0]); counts[eligible[0].id]++; }
       }
       next.assignments[date] = selected.map(member => member.id);
     }
   });
+  function rolePriority(member, role) {
+    const order = INSTRUMENTS.includes(role) ? member.instruments : (member.vocals || (member.vocal ? [member.vocal] : []));
+    const index = Array.isArray(order) ? order.indexOf(role) : -1;
+    return index < 0 ? 999 : index;
+  }
 });
 $("#copy-schedule").addEventListener("click", async () => {
   const members = new Map(schedule.members.map(member => [member.id, member]));
@@ -749,6 +925,9 @@ async function start() {
   document.body.classList.toggle("stage", savedTheme === true);
   $("#theme-button").setAttribute("aria-pressed", String(savedTheme === true));
   $("#schedule-month").value = today().slice(0, 7);
+  const nextSunday = new Date();
+  nextSunday.setDate(nextSunday.getDate() + (7 - nextSunday.getDay()) % 7);
+  $("#repertoire-date").value = `${nextSunday.getFullYear()}-${String(nextSunday.getMonth() + 1).padStart(2, "0")}-${String(nextSunday.getDate()).padStart(2, "0")}`;
   applyProfile();
   if (!validProfile(profile)) openProfile();
   try {
@@ -769,6 +948,7 @@ async function start() {
   if (!Array.isArray(setlist)) setlist = [];
   if (!edits || typeof edits !== "object" || Array.isArray(edits)) edits = {};
   rebuildCatalog(); renderCatalog();
+  if (apiUrl) { await loadSchedule(); renderCatalog(); }
   if ("serviceWorker" in navigator && window.isSecureContext) {
     navigator.serviceWorker.register("./service-worker.js").catch(error => {
       console.error("Falha ao instalar o cache offline.", error);

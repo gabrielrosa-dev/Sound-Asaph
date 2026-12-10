@@ -31,13 +31,32 @@ function service() {
   return { post, get: () => JSON.parse(context.doGet()) };
 }
 
-test("vocal único é validado no serviço, inclusive em dados adulterados", () => {
+test("prioridades de instrumentos e vocais são preservadas e validadas", () => {
   const api = service();
-  const invalid = api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: [], vocal: ["Melodia", "Tenor"] } });
-  assert.match(invalid.error, /apenas um vocal/);
-  const valid = api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: ["Teclado"], vocal: "Melodia" } });
-  assert.equal(valid.members[0].vocal, "Melodia");
-  assert.deepEqual(valid.members[0].instruments, ["Teclado"]);
+  const invalid = api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: [], vocals: ["Inválido"] } });
+  assert.match(invalid.error, /Funções inválidas/);
+  const valid = api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: ["Baixo", "Teclado"], vocals: ["Tenor", "Melodia"] } });
+  assert.deepEqual(valid.members[0].vocals, ["Tenor", "Melodia"]);
+  assert.deepEqual(valid.members[0].instruments, ["Baixo", "Teclado"]);
+  assert.match(api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: [], vocal: "Melodia" } }).error, /Atualize/);
+  assert.deepEqual(api.get().members[0].vocals, ["Tenor", "Melodia"]);
+});
+
+test("repertórios são salvos por domingo e turno e preservados em clientes antigos", () => {
+  const api = service();
+  const initial = api.get();
+  initial.repertoires["2026-12-06"] = {
+    morning: [{ id: "musica", transpose: 3, capo: 2 }],
+    evening: [{ id: "musica", transpose: -1, capo: 0 }]
+  };
+  const saved = api.post({ action: "save", password: "test-secret", expectedVersion: initial.version, schedule: initial });
+  assert.deepEqual(api.get().repertoires["2026-12-06"], initial.repertoires["2026-12-06"]);
+  delete saved.repertoires;
+  const oldClient = api.post({ action: "save", password: "test-secret", expectedVersion: saved.version, schedule: saved });
+  assert.deepEqual(oldClient.repertoires["2026-12-06"], initial.repertoires["2026-12-06"]);
+  oldClient.repertoires["2026-12-07"] = { morning: [], evening: [] };
+  assert.match(api.post({ action: "save", password: "test-secret", expectedVersion: oldClient.version, schedule: oldClient }).error, /Data de repertório/);
+  assert.equal(api.get().version, oldClient.version);
 });
 
 test("senha e versão evitam sobrescrever alterações concorrentes", () => {

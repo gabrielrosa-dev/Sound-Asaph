@@ -14,12 +14,12 @@ Não é necessário conectar o Google Drive para usar cifras. Arquivos em `music
 
 ## Uso diário
 
-- Na primeira entrada, informe nome e selecione ao menos um instrumento ou vocal. É possível tocar mais de um instrumento e escolher **apenas um** vocal: Melodia, Contralto ou Tenor. Altere suas escolhas em **Perfil**. O cadastro é salvo no navegador.
-- Em **Catálogo**, pesquise pelo nome ou artista; toque na música para ver cifra, transpor o tom, ajustar o capotraste, a fonte e a velocidade do auto-scroll. A busca não oculta títulos com “melodia”.
-- Use **＋ Repertório** para preparar a lista do culto. Em **Repertório**, toque em **Apresentar repertório**. O modo culto oferece navegação, fonte e rolagem; para quem cadastrou somente vocal, exibe a letra sem acordes. A tela cheia depende do suporte e permissão do navegador.
+- Na primeira entrada, informe nome e selecione ao menos um instrumento ou vocal. É possível escolher vários de cada e ordenar as prioridades com as setas. Toque no seu nome para alterar o perfil, salvo no navegador. Perfis antigos de vocal único continuam válidos.
+- Em **Catálogo**, pesquise pelo nome ou artista e filtre por Hinário, Em preparação, Datas especiais ou pelas músicas de manhã e noite do domingo selecionado em **Repertório**. As músicas mantêm suas categorias originais. Toque em uma música para transpor o tom, ajustar o capotraste, a fonte e a velocidade do auto-scroll.
+- O líder usa **＋ Repertório** na música para escolher domingo e turno, salvando também o tom e capotraste. Em **Repertório**, selecione a data e o turno para adicionar, abrir ou remover músicas; as adições feitas nessa página usam o tom original, que pode ser alterado ao abrir e salvar a música novamente. A lista antiga sem data fica separada para transferência manual. Em **Modo Culto**, escolha o domingo e turno e deslize para os lados para trocar de música. Os botões de navegação também estão disponíveis. Para quem cadastrou somente vocal, aparece a letra sem acordes. A tela cheia depende do suporte e permissão do navegador.
 - **Modo palco** alterna o tema de alto contraste. O repertório, o perfil e as preferências são individuais em cada navegador.
 - **Buscar / adicionar música**, disponível no perfil de líder, abre uma pesquisa externa ou um link HTTPS do Cifra Club. Copie e cole somente conteúdo que sua equipe tenha autorização para usar. A normalização tenta reconhecer linhas de acordes e marcações simples; revise e corrija a prévia editável antes de salvar. O site não extrai automaticamente páginas externas: GitHub Pages não oferece proxy e sites externos podem bloquear acesso.
-- Adições, edições e remoções são salvas **somente no aparelho**. Limpar os dados do navegador pode apagá-las.
+- Adições, edições e remoções de músicas no catálogo são salvas **somente no aparelho**. Limpar os dados do navegador pode apagá-las.
 
 ### Publicar alterações de cifras para todos
 
@@ -53,7 +53,9 @@ Sem configuração, a escala funciona apenas no navegador atual. Para compartilh
 
 6. Salve a alteração, aguarde o Pages atualizar e abra **Escalas** com internet em cada aparelho. Após alterar o código do Apps Script, publique uma nova versão da implantação. A escala é guardada como `escala.json` na pasta configurada.
 
-O líder define o período de votação, adiciona datas especiais, gera uma sugestão com base nas funções e disponibilidades, ajusta os membros por data e fixa ou reabre a escala. Domingos são mostrados automaticamente. A sugestão tenta distribuir as participações de forma equilibrada **dentro do mês**; revise-a antes de fixar. O botão **Copiar escala** cria texto para compartilhar no WhatsApp.
+O líder define o período de votação, adiciona datas especiais, gera uma sugestão com base nas funções, suas prioridades e disponibilidades, ajusta os membros por data e fixa ou reabre a escala. Domingos são mostrados automaticamente e oferecem acesso ao repertório da data. A sugestão considera funções menos disponíveis primeiro, depois a prioridade de cada candidato e o equilíbrio de participações **dentro do mês**; revise-a antes de fixar. O botão **Copiar escala** cria texto para compartilhar no WhatsApp.
+
+Os repertórios de cada domingo e turno são compartilhados junto com a escala e guardam uma cópia local para consulta offline. O líder escolhe as músicas manualmente; a geração automática escolhe apenas os membros. Alterações compartilhadas exigem internet, senha e a versão atual do Apps Script. Após atualizar `apps-script/Code.gs`, publique uma **nova versão da implantação** antes de usar os novos repertórios ou perfis com vários vocais. O app impede gravações no serviço antigo para não perder dados. Os repertórios compartilham referências às músicas, não seu conteúdo: publique as alterações do catálogo conforme as instruções acima e atualize cada aparelho; músicas indisponíveis impedem a apresentação até que o catálogo seja atualizado.
 
 Os membros abrem **Escalas** para registrar seu perfil e marcam as datas durante o período aberto. Ao compartilhar, a escala é lida da nuvem e uma cópia recente permanece no aparelho para consulta offline. **Votos e alterações compartilhadas exigem internet** e não entram em uma fila offline. Se outro aparelho alterar a escala enquanto o líder edita, o serviço rejeita a gravação antiga; atualize e tente novamente.
 

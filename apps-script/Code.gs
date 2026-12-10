@@ -21,8 +21,9 @@ function doPost(event) {
     var schedule = readSchedule_();
     if (body.action === "register") {
       var member = cleanMember_(body.member);
-      if (!member.instruments.length && !member.vocal) throw new Error("Escolha ao menos uma função.");
+      if (!member.instruments.length && !member.vocals.length) throw new Error("Escolha ao menos uma função.");
       var index = schedule.members.findIndex(function (item) { return item.id === member.id; });
+      if (index >= 0 && !Array.isArray(body.member.vocals) && schedule.members[index].vocals.length > 1) throw new Error("Atualize o aplicativo antes de alterar este perfil.");
       if (index >= 0) schedule.members[index] = member;
       else {
         if (schedule.members.length >= 100) throw new Error("Limite de membros atingido.");
@@ -45,6 +46,7 @@ function doPost(event) {
       if (!password || body.password !== password) throw new Error("Senha de líder incorreta ou não configurada.");
       if (body.expectedVersion !== schedule.version) throw new Error("A escala mudou em outro aparelho. Atualize e tente novamente.");
       var version = schedule.version;
+      if (body.schedule && body.schedule.repertoires === undefined) body.schedule.repertoires = schedule.repertoires;
       schedule = sanitize_(body.schedule);
       schedule.version = version;
     } else {
@@ -75,13 +77,14 @@ function cleanMember_(member) {
   if (!member || typeof member.id !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(member.id) ||
       typeof member.name !== "string" || !member.name.trim() || member.name.trim().length > 80) throw new Error("Membro inválido.");
   if (member.instruments !== undefined && !Array.isArray(member.instruments)) throw new Error("Instrumentos inválidos.");
-  if (member.vocal !== undefined && typeof member.vocal !== "string") throw new Error("Escolha apenas um vocal.");
+  if (member.vocal !== undefined && typeof member.vocal !== "string") throw new Error("Vocal inválido.");
+  if (member.vocals !== undefined && !Array.isArray(member.vocals)) throw new Error("Vocais inválidos.");
   var legacy = typeof member.role === "string" ? member.role.split(/[,;+]/).map(function (item) { return item.trim().toLowerCase(); }) : [];
   var instruments = Array.isArray(member.instruments) ? member.instruments : INSTRUMENTS.filter(function (item) { return legacy.indexOf(item.toLowerCase()) >= 0; });
-  var vocal = typeof member.vocal === "string" ? member.vocal : VOCALS.find(function (item) { return legacy.indexOf(item.toLowerCase()) >= 0; }) || "";
+  var vocals = Array.isArray(member.vocals) ? member.vocals : (typeof member.vocal === "string" ? (member.vocal ? [member.vocal] : []) : VOCALS.filter(function (item) { return legacy.indexOf(item.toLowerCase()) >= 0; }));
   if (instruments.some(function (item) { return INSTRUMENTS.indexOf(item) < 0; }) ||
-      (vocal && VOCALS.indexOf(vocal) < 0)) throw new Error("Funções inválidas.");
-  var result = { id: member.id, name: member.name.trim(), instruments: Array.from(new Set(instruments)), vocal: vocal };
+      vocals.some(function (item) { return VOCALS.indexOf(item) < 0; })) throw new Error("Funções inválidas.");
+  var result = { id: member.id, name: member.name.trim(), instruments: Array.from(new Set(instruments)), vocals: Array.from(new Set(vocals)) };
   if (typeof member.role === "string" && member.role) result.role = member.role.slice(0, 80);
   return result;
 }
@@ -112,8 +115,28 @@ function sanitize_(input) {
       periods[month] = { start: period.start, end: period.end, locked: period.locked === true };
     }
   });
+  var repertoires = {};
+  if (input.repertoires !== undefined && (!input.repertoires || typeof input.repertoires !== "object" || Array.isArray(input.repertoires))) throw new Error("Repertórios inválidos.");
+  Object.keys(input.repertoires || {}).forEach(function (date) {
+    var repertoire = input.repertoires[date];
+    if (!validDate_(date) || new Date(date + "T12:00:00Z").getUTCDay() !== 0 || !repertoire || typeof repertoire !== "object") throw new Error("Data de repertório inválida.");
+    var clean = {};
+    ["morning", "evening"].forEach(function (session) {
+      var entries = repertoire[session] || [];
+      if (!Array.isArray(entries) || entries.length > 200) throw new Error("Lista de repertório inválida.");
+      var seen = {};
+      clean[session] = entries.map(function (entry) {
+        if (!entry || typeof entry.id !== "string" || !entry.id || entry.id.length > 500 ||
+            !Number.isSafeInteger(entry.transpose) || Math.abs(entry.transpose) > 10000 ||
+            !Number.isSafeInteger(entry.capo) || entry.capo < 0 || entry.capo > 12 || seen[entry.id]) throw new Error("Música de repertório inválida.");
+        seen[entry.id] = true;
+        return { id: entry.id, transpose: entry.transpose, capo: entry.capo };
+      });
+    });
+    repertoires[date] = clean;
+  });
   return { version: Number.isSafeInteger(input.version) && input.version >= 0 ? input.version : 0,
-    members: members, dates: cleanDates_(input.dates), availability: availability, assignments: assignments, periods: periods };
+    members: members, dates: cleanDates_(input.dates), availability: availability, assignments: assignments, periods: periods, repertoires: repertoires };
 }
 function findFile_() {
   var id = PropertiesService.getScriptProperties().getProperty("FOLDER_ID");

@@ -25,11 +25,11 @@
 
   <main id="app" hidden>
     <section id="catalogo" class="page">
-      <div class="hero">
-        <div><p class="eyebrow">SEU REPERTÓRIO, EM UM SÓ LUGAR</p><h1>Vamos louvar juntos.</h1><p>Cifras e ferramentas para acompanhar cada momento.</p></div>
-        <button id="add-song" class="primary admin-only" type="button">＋ Buscar / adicionar música</button>
+      <div class="section-title"><div><p class="eyebrow">SUA BIBLIOTECA</p><h2>Catálogo <span id="song-count" class="count"></span></h2></div><div class="button-row"><button id="add-song" class="primary admin-only" type="button">＋ Buscar / adicionar música</button><button id="export-catalog" class="subtle admin-only" type="button">Exportar alterações</button></div></div>
+      <div id="catalog-filters" class="button-row category-filters" aria-label="Categorias do catálogo">
+        <button type="button" class="subtle active" data-category="all">Todas</button><button type="button" class="subtle" data-category="hinario">Hinário</button><button type="button" class="subtle" data-category="preparacao">Em preparação</button><button type="button" class="subtle" data-category="datas-especiais">Datas especiais</button><button type="button" class="subtle" data-category="morning">Domingo · Manhã</button><button type="button" class="subtle" data-category="evening">Domingo · Noite</button>
       </div>
-      <div class="section-title"><div><p class="eyebrow">SUA BIBLIOTECA</p><h2>Catálogo <span id="song-count" class="count"></span></h2></div><div class="button-row"><button id="export-catalog" class="subtle admin-only" type="button">Exportar alterações</button><button id="show-setlist" class="subtle" type="button">Repertório <span id="setlist-count">0</span></button></div></div>
+      <p id="catalog-date" class="hint" hidden></p>
       <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Buscar música ou artista" autocomplete="off" aria-label="Buscar música ou artista"></label>
       <div id="song-list" class="song-list"></div>
       <p id="catalog-status" class="hint" role="status"></p>
@@ -37,7 +37,7 @@
 
     <section id="song-view" class="page" hidden>
       <button id="back-catalog" class="text-button" type="button">← Catálogo</button>
-      <div class="song-header"><div><p id="song-artist" class="eyebrow"></p><h1 id="song-title"></h1><p id="key-summary" class="hint"></p></div><button id="setlist-toggle" class="subtle" type="button">＋ Repertório</button></div>
+      <div class="song-header"><div><p id="song-artist" class="eyebrow"></p><h1 id="song-title"></h1><p id="key-summary" class="hint"></p></div><button id="setlist-toggle" class="subtle admin-only" type="button">＋ Repertório</button></div>
       <div class="toolbar">
         <div class="control"><span>Tom</span><button id="transpose-down" aria-label="Descer tom" type="button">−</button><strong id="current-key">—</strong><button id="transpose-up" aria-label="Subir tom" type="button">＋</button></div>
         <label class="control">Capo <select id="capo" aria-label="Casa do capotraste"><option value="0">Sem capo</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
@@ -48,6 +48,16 @@
       <div class="song-actions"><button id="presentation-button" class="primary" type="button">⛶ Modo culto</button><button id="edit-song" class="subtle admin-only" type="button">Editar</button><button id="delete-song" class="subtle admin-only" type="button">Remover</button></div>
       <div id="lyrics" class="lyrics"></div>
       <section id="audio-section"><div class="section-title"><h2>Áudios de estudo</h2><label class="subtle admin-only upload">＋ Adicionar<input id="audio-input" type="file" accept="audio/*,video/mp4" multiple hidden></label></div><p class="hint">Áudios adicionados ficam somente neste dispositivo.</p><div id="audio-list"></div></section>
+    </section>
+
+    <section id="repertoire-view" class="page" hidden>
+      <div class="section-title"><div><p class="eyebrow">PLANEJAMENTO DO DOMINGO</p><h1>Repertório</h1></div></div>
+      <div class="schedule-head"><label>Domingo <input id="repertoire-date" type="date"></label><label>Turno <select id="repertoire-session"><option value="morning">Manhã</option><option value="evening">Noite</option></select></label></div>
+      <p class="hint">Selecione o domingo e o turno. O líder pode adicionar músicas pelo catálogo.</p>
+      <div class="card admin-only"><h2>Adicionar música</h2><label>Buscar no catálogo<input id="repertoire-song-search" type="search" placeholder="Nome ou artista"></label><label>Música<select id="repertoire-song-choice"></select></label><button id="repertoire-add" class="subtle" type="button">＋ Adicionar ao turno</button><p class="hint">Para escolher outro tom ou capotraste, abra a música depois de adicioná-la e salve-a novamente.</p></div>
+      <div id="setlist-list"></div>
+      <button id="present-setlist" class="primary" type="button">⛶ Apresentar repertório</button>
+      <div id="legacy-setlist" class="card" hidden><h2>Lista anterior, sem data</h2><p class="hint">Abra uma música e adicione-a ao domingo e turno desejados.</p><div id="legacy-setlist-list"></div></div>
     </section>
 
     <section id="schedule-view" class="page" hidden>
@@ -68,8 +78,9 @@
 
   <nav class="bottom-nav" aria-label="Navegação principal">
     <button id="nav-catalog" class="active" type="button"><span>▤</span>Catálogo</button>
+    <button id="nav-cult" type="button"><span>⛶</span>Modo Culto</button>
+    <button id="nav-repertoire" type="button"><span>♫</span>Repertório</button>
     <button id="nav-schedule" type="button"><span>▦</span>Escalas</button>
-    <button id="nav-profile" type="button"><span>◉</span>Perfil</button>
   </nav>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
@@ -81,9 +92,11 @@
       <label>Perfil<select id="profile-role"><option value="member">Membro</option><option value="admin">Líder</option></select></label>
       <fieldset><legend>Instrumentos <span class="hint">(escolha quantos precisar)</span></legend>
         <div class="choices"><label><input type="checkbox" name="instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="instrument" value="Violão"> Violão</label><label><input type="checkbox" name="instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="instrument" value="Bateria"> Bateria</label></div>
+        <div id="instrument-priority"></div>
       </fieldset>
-      <fieldset><legend>Vocal <span class="hint">(escolha apenas um)</span></legend>
-        <div class="choices"><label><input type="radio" name="vocal" value="" checked> Não canto</label><label><input type="radio" name="vocal" value="Melodia"> Melodia</label><label><input type="radio" name="vocal" value="Contralto"> Contralto</label><label><input type="radio" name="vocal" value="Tenor"> Tenor</label></div>
+      <fieldset><legend>Vocal <span class="hint">(escolha quantos precisar)</span></legend>
+        <div class="choices"><label><input type="checkbox" name="vocal" value="Melodia"> Melodia</label><label><input type="checkbox" name="vocal" value="Contralto"> Contralto</label><label><input type="checkbox" name="vocal" value="Tenor"> Tenor</label></div>
+        <div id="vocal-priority"></div>
       </fieldset>
       <p class="hint">O perfil de líder neste aparelho não é uma autenticação. Para proteger alterações compartilhadas, configure a senha no Apps Script.</p>
       <p id="profile-error" class="error" role="alert"></p>
@@ -102,7 +115,8 @@
     <p id="editor-error" class="error" role="alert"></p>
   </form></dialog>
 
-  <dialog id="setlist-dialog"><div class="dialog-body"><div class="dialog-heading"><div><p class="eyebrow">MÚSICAS SELECIONADAS</p><h2>Repertório</h2></div><button class="icon-button" type="button" data-close="setlist-dialog" aria-label="Fechar">✕</button></div><div id="setlist-list"></div><button id="present-setlist" class="primary" type="button">⛶ Apresentar repertório</button></div></dialog>
+  <dialog id="add-to-repertoire"><div class="dialog-body"><div class="dialog-heading"><h2>Adicionar ao repertório</h2><button class="icon-button" type="button" data-close="add-to-repertoire" aria-label="Fechar">✕</button></div><label>Domingo <input id="add-date-repertoire" type="date"></label><label>Turno <select id="add-session"><option value="morning">Manhã</option><option value="evening">Noite</option></select></label><p class="hint">O tom e o capotraste escolhidos serão salvos para este turno.</p><button id="confirm-add-repertoire" class="primary" type="button">Salvar no repertório</button></div></dialog>
+  <dialog id="cult-dialog"><div class="dialog-body"><div class="dialog-heading"><h2>Modo culto</h2><button class="icon-button" type="button" data-close="cult-dialog" aria-label="Fechar">✕</button></div><label>Domingo <input id="cult-date" type="date"></label><label>Turno <select id="cult-session"><option value="morning">Manhã</option><option value="evening">Noite</option></select></label><button id="start-cult" class="primary" type="button">Abrir repertório</button></div></dialog>
   <div id="presentation" class="presentation" hidden><div class="presentation-bar"><button id="present-prev" type="button">←</button><span id="present-position"></span><button id="present-next" type="button">→</button><button id="present-font-down" type="button">A−</button><button id="present-font-up" type="button">A＋</button><button id="present-scroll" type="button">▶ Rolagem</button><button id="present-close" type="button" aria-label="Sair do modo culto">✕</button></div><article id="present-content"></article></div>
 </body>
 </html>
