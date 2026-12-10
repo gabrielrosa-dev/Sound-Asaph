@@ -41,6 +41,14 @@ function doPost(event) {
       dates = dates.filter(function (date) { return date !== body.date; });
       if (body.available) dates.push(body.date);
       schedule.availability[body.memberId] = dates.sort();
+    } else if (body.action === "addRepertoire") {
+      if (!validDate_(body.date) || new Date(body.date + "T12:00:00Z").getUTCDay() !== 0 ||
+          ["morning", "evening"].indexOf(body.session) < 0 || !body.entry || typeof body.entry !== "object") throw new Error("Música de repertório inválida.");
+      var repertoire = schedule.repertoires[body.date] || { morning: [], evening: [] };
+      if (repertoire[body.session].some(function (entry) { return entry.id === body.entry.id; })) throw new Error("A música já está neste turno.");
+      repertoire[body.session].push(body.entry);
+      schedule.repertoires[body.date] = repertoire;
+      schedule = sanitize_(schedule);
     } else if (body.action === "save") {
       var password = PropertiesService.getScriptProperties().getProperty("ADMIN_PASSWORD");
       if (!password || body.password !== password) throw new Error("Senha de líder incorreta ou não configurada.");

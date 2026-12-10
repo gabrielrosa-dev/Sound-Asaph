@@ -59,6 +59,22 @@ test("repertórios são salvos por domingo e turno e preservados em clientes ant
   assert.equal(api.get().version, oldClient.version);
 });
 
+test("membros adicionam músicas sem senha, sem sobrescrever outras entradas ou a escala", () => {
+  const api = service();
+  const initial = api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: ["Baixo"], vocal: "" } });
+  const entry = { id: "musica", transpose: 2, capo: 3 };
+  const added = api.post({ action: "addRepertoire", date: "2026-12-06", session: "morning", entry });
+  assert.equal(added.version, initial.version + 1);
+  assert.deepEqual(added.repertoires["2026-12-06"].morning, [entry]);
+  assert.deepEqual(added.members, initial.members);
+  assert.match(api.post({ action: "addRepertoire", date: "2026-12-06", session: "morning", entry: { ...entry, capo: 5 } }).error, /já está/);
+  assert.match(api.post({ action: "addRepertoire", date: "2026-12-07", session: "morning", entry }).error, /inválida/);
+  assert.match(api.post({ action: "addRepertoire", date: "2026-12-06", session: "evening", entry: { ...entry, capo: 13 } }).error, /inválida/);
+  assert.deepEqual(api.get(), added);
+  const otherTurn = api.post({ action: "addRepertoire", date: "2026-12-06", session: "evening", entry });
+  assert.deepEqual(otherTurn.repertoires["2026-12-06"].evening, [entry]);
+});
+
 test("senha e versão evitam sobrescrever alterações concorrentes", () => {
   const api = service();
   const initial = api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: ["Baixo"], vocal: "" } });

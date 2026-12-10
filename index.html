@@ -36,7 +36,7 @@
 
     <section id="song-view" class="page" hidden>
       <button id="back-catalog" class="text-button" type="button">← Catálogo</button>
-      <div class="song-header"><div><p id="song-artist" class="eyebrow"></p><h1 id="song-title"></h1><p id="key-summary" class="hint"></p></div><button id="setlist-toggle" class="subtle admin-only" type="button">＋ Repertório</button></div>
+      <div class="song-header"><div><p id="song-artist" class="eyebrow"></p><h1 id="song-title"></h1><p id="key-summary" class="hint"></p></div><button id="setlist-toggle" class="subtle" type="button">＋ Repertório</button></div>
       <div class="toolbar">
         <div class="control"><span>Tom</span><button id="transpose-down" aria-label="Descer tom" type="button">−</button><strong id="current-key">—</strong><button id="transpose-up" aria-label="Subir tom" type="button">＋</button></div>
         <label class="control">Capo <select id="capo" aria-label="Casa do capotraste"><option value="0">Sem capo</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
@@ -55,8 +55,8 @@
       <div id="repertoire-sessions" class="button-row category-filters" role="group" aria-label="Turno do repertório">
         <button type="button" class="subtle active" data-session="morning" aria-pressed="true">Domingo · Manhã</button><button type="button" class="subtle" data-session="evening" aria-pressed="false">Domingo · Noite</button>
       </div>
-      <p class="hint">Selecione o domingo e o turno. O líder pode adicionar músicas pelo catálogo.</p>
-      <div class="card admin-only"><h2>Adicionar música</h2><label>Buscar no catálogo<input id="repertoire-song-search" type="search" placeholder="Nome ou artista"></label><label>Música<select id="repertoire-song-choice"></select></label><button id="repertoire-add" class="subtle" type="button">＋ Adicionar ao turno</button><p class="hint">Para escolher outro tom ou capotraste, abra a música depois de adicioná-la e salve-a novamente.</p></div>
+      <p class="hint">Selecione o domingo e o turno para adicionar músicas.</p>
+      <div class="card"><h2>Adicionar música</h2><label>Buscar no catálogo<input id="repertoire-song-search" type="search" placeholder="Nome ou artista"></label><label>Música<select id="repertoire-song-choice"></select></label><button id="repertoire-add" class="subtle" type="button">＋ Adicionar ao turno</button><p class="hint">Para escolher outro tom ou capotraste, ajuste a música antes de adicioná-la pelo catálogo. Somente o líder pode alterar uma música já adicionada.</p></div>
       <div id="setlist-list"></div>
       <button id="present-setlist" class="primary" type="button">⛶ Apresentar repertório</button>
       <div id="legacy-setlist" class="card" hidden><h2>Lista anterior, sem data</h2><p class="hint">Abra uma música e adicione-a ao domingo e turno desejados.</p><div id="legacy-setlist-list"></div></div>

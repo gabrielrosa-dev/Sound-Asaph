@@ -432,11 +432,9 @@ $("#repertoire-add").addEventListener("click", async () => {
   if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
   if (!id) { notify("Selecione uma música."); return; }
   if (repertoireEntries(date, session).some(entry => entry.id === id)) { notify("A música já está neste turno."); return; }
-  if (await saveAdmin(next => {
-    const existing = next.repertoires[date] || { morning: [], evening: [] };
-    existing[session].push({ id, transpose: 0, capo: 0 });
-    next.repertoires[date] = existing;
-  })) { renderSetlist(); renderCatalog(); notify("Música adicionada ao repertório."); }
+  if (await updateSchedule("addRepertoire", { date, session, entry: { id, transpose: 0, capo: 0 } })) {
+    renderSetlist(); renderCatalog(); notify("Música adicionada ao repertório.");
+  }
 });
 function repertoireEntries(date, session) {
   return schedule.repertoires?.[date]?.[session] || [];
@@ -447,18 +445,19 @@ function isSunday(value) {
   return !Number.isNaN(date.getTime()) && date.getDay() === 0;
 }
 $("#confirm-add-repertoire").addEventListener("click", async () => {
-  if (profile?.role !== "admin") return;
   const date = $("#add-date-repertoire").value;
   const session = $("#add-session").value;
   if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
   const entry = { id: currentId, transpose, capo: Number($("#capo").value) };
-  const saved = await saveAdmin(next => {
-    const existing = next.repertoires[date] || { morning: [], evening: [] };
-    const entries = existing[session] || [];
-    const index = entries.findIndex(item => item.id === entry.id);
-    if (index >= 0) entries[index] = entry; else entries.push(entry);
-    next.repertoires[date] = { ...existing, [session]: entries };
-  });
+  const alreadyAdded = repertoireEntries(date, session).some(item => item.id === entry.id);
+  if (alreadyAdded && profile?.role !== "admin") {
+    notify("A música já está neste turno. Apenas o líder pode alterar seus ajustes.");
+    return;
+  }
+  const saved = alreadyAdded ? await saveAdmin(next => {
+    const entries = next.repertoires[date][session];
+    entries[entries.findIndex(item => item.id === entry.id)] = entry;
+  }) : await updateSchedule("addRepertoire", { date, session, entry });
   if (!saved) return;
   $("#repertoire-date").value = date;
   setRepertoireSession(session);
@@ -745,6 +744,7 @@ async function updateSchedule(kind, data) {
       try {
         updated = await postSchedule({ action: kind, ...data, password: kind === "save" ? schedulePassword : undefined });
       } catch (error) {
+        if (kind === "addRepertoire" && /ação inválida/i.test(error.message)) throw new Error("Atualize e reimplante o Apps Script para permitir adições por membros.");
         if (/senha/i.test(error.message)) schedulePassword = "";
         throw error;
       }
@@ -756,6 +756,11 @@ async function updateSchedule(kind, data) {
         const values = new Set(updated.availability[data.memberId] || []);
         if (data.available) values.add(data.date); else values.delete(data.date);
         updated.availability[data.memberId] = [...values].sort();
+      } else if (kind === "addRepertoire") {
+        const existing = updated.repertoires[data.date] || { morning: [], evening: [] };
+        if (existing[data.session].some(entry => entry.id === data.entry.id)) throw new Error("A música já está neste turno.");
+        existing[data.session].push(data.entry);
+        updated.repertoires[data.date] = existing;
       } else if (kind === "save") {
         updated = normalizeSchedule(data.schedule);
       }
