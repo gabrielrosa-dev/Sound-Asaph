@@ -7,14 +7,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 function service() {
-  let contents = null;
-  const file = {
-    getBlob: () => ({ getDataAsString: () => contents }),
-    setContent: value => { contents = value; }
-  };
+  const contents = new Map();
   const folder = {
-    getFilesByName: () => ({ hasNext: () => contents !== null, next: () => file }),
-    createFile: (name, value) => { contents = value; }
+    getFilesByName: name => ({ hasNext: () => contents.has(name), next: () => ({
+      getBlob: () => ({ getDataAsString: () => contents.get(name) }),
+      setContent: value => { contents.set(name, value); }
+    }) }),
+    createFile: (name, value) => { contents.set(name, value); }
   };
   const lock = { waitLock() {}, hasLock: () => true, releaseLock() {} };
   const context = {
@@ -28,8 +27,65 @@ function service() {
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "apps-script", "Code.gs"), "utf8"), context);
   const post = body => JSON.parse(context.doPost({ postData: { contents: JSON.stringify(body) } }));
-  return { post, get: () => JSON.parse(context.doGet()) };
+  return { post, get: () => JSON.parse(context.doGet()),
+    getPersonal: name => JSON.parse(context.doGet({ parameter: { action: "personalRepertoire", name } })) };
 }
+
+test("repertórios pessoais sincronizam por nome sem alterar repertórios de outros usuários", () => {
+  const api = service();
+  const date = "2026-12-13";
+  const entry = { id: "musica", transpose: 2, capo: 3 };
+  const added = api.post({ action: "personalSet", name: "  Pessoa  Um ", date, session: "morning", entry });
+  assert.deepEqual(added.repertoires[date].morning, [entry]);
+  assert.deepEqual(api.getPersonal("pessoa um"), added);
+  assert.deepEqual(api.getPersonal("Outra pessoa").repertoires, {});
+  const changed = api.post({ action: "personalSet", name: "PESSOA UM", date, session: "morning", entry: { ...entry, capo: 1 } });
+  assert.equal(changed.repertoires[date].morning[0].capo, 1);
+  api.post({ action: "personalSet", name: "Outra pessoa", date, session: "morning", entry });
+  const removed = api.post({ action: "personalRemove", name: "Pessoa Um", date, session: "morning", id: entry.id });
+  assert.deepEqual(removed.repertoires[date].morning, []);
+  assert.deepEqual(api.getPersonal("Outra pessoa").repertoires[date].morning, [entry]);
+  assert.match(api.post({ action: "personalSet", name: "Pessoa", date: "2026-12-14", session: "morning", entry }).error, /inválido/);
+  assert.match(api.post({ action: "personalSet", name: "Pessoa", date, session: "morning", entry: { ...entry, capo: 13 } }).error, /inválida/);
+  assert.deepEqual(api.get().repertoires, {});
+});
+
+test("cópia de repertório compartilhado anterior não sobrescreve ajustes pessoais", () => {
+  const api = service();
+  const date = "2026-12-13";
+  const shared = { id: "musica", transpose: 0, capo: 0 };
+  api.post({ action: "addRepertoire", date, session: "morning", entry: shared });
+  api.post({ action: "addRepertoire", date, session: "morning", entry: { id: "outra", transpose: 1, capo: 0 } });
+  api.post({ action: "personalSet", name: "Pessoa", date, session: "morning", entry: { ...shared, capo: 2 } });
+  const imported = api.post({ action: "personalImportShared", name: "Pessoa", date, session: "morning" });
+  assert.equal(imported.repertoires[date].morning.length, 2);
+  assert.equal(imported.repertoires[date].morning[0].capo, 2);
+  assert.equal(api.get().repertoires[date].morning[0].capo, 0);
+  const localOnly = { id: "local", transpose: 0, capo: 1 };
+  const fromLocal = api.post({ action: "personalImportShared", name: "Pessoa", date, session: "evening", entries: [localOnly] });
+  assert.deepEqual(fromLocal.repertoires[date].evening, [localOnly]);
+});
+
+test("perfil pessoal é recuperado pelo nome e não sobrescreve criação concorrente", () => {
+  const api = service();
+  const profile = { id: "pessoa-1", name: "Pessoa", role: "member", instruments: ["Teclado"], vocals: [] };
+  const first = api.post({ action: "personalProfile", name: "Pessoa", profile, createOnly: true });
+  assert.deepEqual(api.getPersonal("pessoa").profile, profile);
+  const concurrent = api.post({ action: "personalProfile", name: "Pessoa", createOnly: true,
+    profile: { ...profile, id: "pessoa-2" } });
+  assert.equal(concurrent.profile.id, "pessoa-1");
+  assert.equal(concurrent.version, first.version);
+  api.post({ action: "personalSet", name: "Pessoa", date: "2026-12-13", session: "morning",
+    entry: { id: "musica", transpose: 0, capo: 0 } });
+  assert.match(api.post({ action: "personalProfile", name: "Pessoa", profile, expectedVersion: first.version }).error, /mudou/);
+  const current = api.getPersonal("Pessoa");
+  const updated = api.post({ action: "personalProfile", name: "Pessoa", expectedVersion: current.version,
+    profile: { ...profile, instruments: ["Baixo"] } });
+  assert.deepEqual(updated.profile.instruments, ["Baixo"]);
+  assert.equal(updated.repertoires["2026-12-13"].morning.length, 1);
+  assert.match(api.post({ action: "personalProfile", name: "Pessoa", expectedVersion: updated.version,
+    profile: { ...profile, name: "Outra" } }).error, /inválido/);
+});
 
 test("prioridades de instrumentos e vocais são preservadas e validadas", () => {
   const api = service();

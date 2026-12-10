@@ -9,6 +9,8 @@ const KEYS = {
   deleted: "sound-asaph-demo-deleted-songs",
   setlist: "sound-asaph-sunday-setlist",
   schedule: "sound-asaph-schedule",
+  legacyShared: "sound-asaph-shared-repertoire-backup-v1",
+  personal: "sound-asaph-personal-repertoire-v1:",
   theme: "sound-asaph-stage-mode"
 };
 const INSTRUMENTS = ["Teclado", "Violão", "Guitarra", "Baixo", "Bateria"];
@@ -26,6 +28,11 @@ let edits = readStored(KEYS.edits, {});
 let deleted = readStored(KEYS.deleted, []);
 let setlist = readStored(KEYS.setlist, []);
 let schedule = readStored(KEYS.schedule, emptySchedule());
+let legacyShared = readStored(KEYS.legacyShared, null);
+let personal = { version: 0, repertoires: {} };
+let personalAvailable = false;
+let personalBusy = false;
+let personalReadId = 0;
 let bundled = [];
 let published = { songs: [], edits: {}, deleted: [] };
 let songs = [];
@@ -80,6 +87,7 @@ function notify(message) {
 
 function validProfile(value) {
   return value && typeof value.id === "string" && typeof value.name === "string" && value.name.trim() &&
+    value.name.trim().length <= 80 && !/[\u0000-\u001f\u007f]/.test(value.name) &&
     ["member", "admin"].includes(value.role) && Array.isArray(value.instruments) &&
     value.instruments.every(item => INSTRUMENTS.includes(item)) &&
     Array.isArray(value.vocals) && value.vocals.every(item => VOCALS.includes(item)) &&
@@ -160,23 +168,43 @@ function applyProfile() {
   $("#profile-button").textContent = profile?.name || "Meu perfil";
 }
 
-$("#profile-form").addEventListener("submit", event => {
+$("#profile-form").addEventListener("submit", async event => {
   event.preventDefault();
-  const instruments = [...instrumentPriority];
-  const vocals = [...vocalPriority];
-  const next = { id: profile?.id || crypto.randomUUID(), name: $("#profile-name").value.trim(),
-    role: $("#profile-role").value, instruments, vocals };
-  if (!validProfile(next)) {
-    $("#profile-error").textContent = "Informe seu nome e pelo menos um instrumento ou vocal.";
+  if (personalBusy) { $("#profile-error").textContent = "Aguarde a operação do repertório terminar."; return; }
+  const name = $("#profile-name").value.trim();
+  if (!name || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) {
+    $("#profile-error").textContent = "Informe um nome de acesso válido.";
     return;
   }
+  const switching = !validProfile(profile) || personalName(profile.name) !== personalName(name);
+  personalReadId++;
+  personalBusy = true;
   try {
+    let account = await fetchPersonalAccount(name);
+    let next = switching && account.profile ? account.profile : {
+      id: account.profile?.id || (switching ? crypto.randomUUID() : profile.id),
+      name, role: $("#profile-role").value, instruments: [...instrumentPriority], vocals: [...vocalPriority]
+    };
+    if (!validProfile(next)) throw new Error("Informe seu nome e pelo menos um instrumento ou vocal para criar o perfil.");
+    if (!switching || !account.profile) {
+      account = await savePersonalProfile(name, next, switching, account.version);
+      next = account.profile;
+    }
+    persist(personalKey(name), account);
     persist(KEYS.profile, next);
     profile = next;
+    personal = account;
+    personalAvailable = true;
     applyProfile();
     $("#profile-dialog").close();
-    notify("Perfil salvo neste aparelho. Abra Escalas para sincronizar sua participação.");
-  } catch (error) { $("#profile-error").textContent = error.message; }
+    personalStatus(apiUrl ? "Repertório sincronizado por nome, sem senha. Qualquer pessoa com o mesmo nome pode acessá-lo." :
+      "Repertório pessoal somente neste aparelho. Configure o Apps Script para sincronizar. O nome não tem senha.");
+    if (!$("#repertoire-view").hidden) renderSetlist();
+    notify("Perfil salvo. O nome identifica seu repertório, sem proteção por senha.");
+  } catch (error) {
+    console.error("Não foi possível acessar o perfil.", error);
+    $("#profile-error").textContent = error.message;
+  } finally { personalBusy = false; }
 });
 $("#profile-dialog").addEventListener("cancel", event => { if (!validProfile(profile)) event.preventDefault(); });
 $("#cancel-profile").addEventListener("click", () => $("#profile-dialog").close());
@@ -333,14 +361,18 @@ function renderSong() {
   $("#lyrics").style.setProperty("--lyric-size", `${fontSize}px`);
   makeLyrics($("#lyrics"), song.lyrics, transpose - capo, false, song.title);
 }
-function selectSong(id, entry) {
+function selectSong(id, entry, fromRepertoire = false) {
   if (!songs.some(song => song.id === id)) return;
   currentId = id;
   transpose = entry?.transpose || 0;
   $("#capo").value = String(entry?.capo || 0);
   showPage("song");
   renderSong();
-  renderAudio(currentSong()).catch(error => notify(`Áudios: ${error.message}`));
+  $("#audio-section").hidden = fromRepertoire;
+  if (fromRepertoire) {
+    $("#audio-list").replaceChildren();
+    audioUrls.forEach(url => URL.revokeObjectURL(url)); audioUrls = [];
+  } else renderAudio(currentSong()).catch(error => notify(`Áudios: ${error.message}`));
 }
 $("#transpose-down").addEventListener("click", () => { transpose--; renderSong(); });
 $("#transpose-up").addEventListener("click", () => { transpose++; renderSong(); });
@@ -349,6 +381,7 @@ $("#font-down").addEventListener("click", () => { fontSize = Math.max(12, fontSi
 $("#font-up").addEventListener("click", () => { fontSize = Math.min(36, fontSize + 1); renderSong(); });
 $("#setlist-toggle").addEventListener("click", async () => {
   if (apiUrl) await loadSchedule();
+  await loadPersonal();
   $("#add-date-repertoire").value = $("#repertoire-date").value;
   $("#add-session").value = repertoireSession;
   $("#add-to-repertoire").showModal();
@@ -471,14 +504,14 @@ function renderSetlist() {
     const row = element("div", "setlist-row");
     row.append(element("span", "setlist-number", String(index + 1).padStart(2, "0")));
     if (song) {
-      const open = button("", "setlist-song", () => selectSong(song.id, entry));
+      const open = button("", "setlist-song", () => selectSong(song.id, entry, true));
       const details = [song.artist || song.folder || "Cifra", `Tom ${transposeKey(song.key, entry.transpose || 0)}`];
       if (entry.capo) details.push(`Capo ${entry.capo}`);
       open.append(element("strong", "", song.title), element("span", "", details.join(" · ")));
       row.append(open);
     } else row.append(element("span", "setlist-unavailable", `Música indisponível neste aparelho (${entry.id}). Atualize o catálogo.`));
-    if (profile?.role === "admin") row.append(button("Remover", "subtle setlist-remove", async () => {
-      await saveAdmin(next => { next.repertoires[date][session] = repertoireEntries(date, session).filter(item => item.id !== entry.id); });
+    row.append(button("Remover", "subtle setlist-remove", async () => {
+      await updatePersonal("personalRemove", { date, session, id: entry.id });
       renderSetlist(); renderCatalog();
     }));
     list.append(row);
@@ -489,7 +522,7 @@ function renderSetlist() {
   for (const id of setlist) {
     const song = songs.find(item => item.id === id);
     const row = element("div", "member-line");
-    if (song) row.append(button(song.title, "text-button", () => selectSong(id)));
+    if (song) row.append(button(song.title, "text-button", () => selectSong(id, null, true)));
     else row.append(element("span", "hint", `Música indisponível (${id})`));
     row.append(button("Remover da lista antiga", "subtle", () => {
       try { const next = setlist.filter(item => item !== id); persist(KEYS.setlist, next); setlist = next; renderSetlist(); }
@@ -497,30 +530,47 @@ function renderSetlist() {
     }));
     legacy.append(row);
   }
+  $("#shared-repertoire-legacy").hidden = !previousRepertoireEntries(date, session).length;
 }
 $("#repertoire-go-catalog").addEventListener("click", () => showPage("catalog"));
+$("#copy-shared-repertoire").addEventListener("click", async () => {
+  const date = $("#repertoire-date").value;
+  if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
+  if (await updatePersonal("personalImportShared", { date, session: repertoireSession,
+    entries: previousRepertoireEntries(date, repertoireSession) })) {
+    renderSetlist();
+    notify("Músicas anteriores copiadas para seu repertório pessoal.");
+  }
+});
 function repertoireEntries(date, session) {
-  return schedule.repertoires?.[date]?.[session] || [];
+  return personal.repertoires?.[date]?.[session] || [];
+}
+function previousRepertoireEntries(date, session) {
+  const saved = legacyShared?.[date]?.[session];
+  const shared = schedule.repertoires?.[date]?.[session];
+  const local = apiUrl && validProfile(profile) ? readStored(personalKey(profile.name, "local"), null) : null;
+  if (local && !validPersonal(local, profile.name)) {
+    console.error("Cópia anterior do repertório local inválida.");
+    notify("Não foi possível ler o repertório pessoal anterior deste aparelho.");
+  }
+  const localEntries = local && validPersonal(local, profile.name) ? local.repertoires?.[date]?.[session] : null;
+  const entries = [...(Array.isArray(saved) ? saved : []), ...(Array.isArray(shared) ? shared : []),
+    ...(Array.isArray(localEntries) ? localEntries : [])];
+  return entries.filter((entry, index) => entries.findIndex(item => item.id === entry.id) === index);
 }
 function isSunday(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T12:00:00`);
-  return !Number.isNaN(date.getTime()) && date.getDay() === 0;
+  const [year, month, day] = value.split("-").map(Number);
+  return !Number.isNaN(date.getTime()) && date.getFullYear() === year && date.getMonth() + 1 === month &&
+    date.getDate() === day && date.getDay() === 0;
 }
 $("#confirm-add-repertoire").addEventListener("click", async () => {
   const date = $("#add-date-repertoire").value;
   const session = $("#add-session").value;
   if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
   const entry = { id: currentId, transpose, capo: Number($("#capo").value) };
-  const alreadyAdded = repertoireEntries(date, session).some(item => item.id === entry.id);
-  if (alreadyAdded && profile?.role !== "admin") {
-    notify("A música já está neste turno. Apenas o líder pode alterar seus ajustes.");
-    return;
-  }
-  const saved = alreadyAdded ? await saveAdmin(next => {
-    const entries = next.repertoires[date][session];
-    entries[entries.findIndex(item => item.id === entry.id)] = entry;
-  }) : await updateSchedule("addRepertoire", { date, session, entry });
+  const saved = await updatePersonal("personalSet", { date, session, entry });
   if (!saved) return;
   $("#repertoire-date").value = date;
   setRepertoireSession(session);
@@ -531,6 +581,7 @@ $("#confirm-add-repertoire").addEventListener("click", async () => {
 $("#nav-repertoire").addEventListener("click", async () => {
   showPage("repertoire");
   await loadSchedule();
+  await loadPersonal();
   renderSetlist();
 });
 function setRepertoireSession(session) {
@@ -550,6 +601,7 @@ $("#repertoire-sessions").addEventListener("click", event => {
 });
 $("#nav-cult").addEventListener("click", async () => {
   await loadSchedule();
+  await loadPersonal();
   $("#cult-date").value = $("#repertoire-date").value;
   $("#cult-session").value = repertoireSession;
   $("#cult-dialog").showModal();
@@ -683,7 +735,7 @@ async function renderAudio(song) {
   const list = $("#audio-list");
   list.replaceChildren(element("p", "hint", "Carregando áudios..."));
   const tracks = await audioRequest("getAll");
-  if (song.id !== currentId) return;
+  if (song.id !== currentId || $("#audio-section").hidden) return;
   const matching = tracks.filter(track => track.songId === song.id ||
     (song.folderId && track.folderId === song.folderId && track.audioKey === song.audioKey));
   const published = audioIndex.filter(track => song.folderId && track.folderId === song.folderId && track.audioKey === song.audioKey);
@@ -733,6 +785,179 @@ function normalizeSchedule(value) {
   };
 }
 schedule = normalizeSchedule(schedule);
+if (!legacyShared && Object.keys(schedule.repertoires).length) {
+  try { persist(KEYS.legacyShared, schedule.repertoires); legacyShared = schedule.repertoires; }
+  catch (error) { notify("Não foi possível preservar o repertório anterior neste aparelho."); }
+}
+function personalName(name) {
+  return name.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase("pt-BR");
+}
+function personalKey(name, source = apiUrl || "local") {
+  return KEYS.personal + encodeURIComponent(`${source}:${personalName(name)}`);
+}
+function validPersonal(value, name) {
+  if (!value || value.name !== personalName(name) || !Number.isSafeInteger(value.version) || value.version < 0 ||
+      !value.repertoires || typeof value.repertoires !== "object" || Array.isArray(value.repertoires) ||
+      (value.profile !== null && (!validProfile(value.profile) || personalName(value.profile.name) !== personalName(name)))) return false;
+  return Object.entries(value.repertoires).every(([date, day]) =>
+    isSunday(date) && day && typeof day === "object" && ["morning", "evening"].every(session => {
+      if (!Array.isArray(day[session]) || day[session].length > 200) return false;
+      const ids = new Set();
+      return day[session].every(entry => {
+        if (!entry || typeof entry.id !== "string" || !entry.id || entry.id.length > 500 || ids.has(entry.id) ||
+            !Number.isSafeInteger(entry.transpose) || Math.abs(entry.transpose) > 10000 ||
+            !Number.isSafeInteger(entry.capo) || entry.capo < 0 || entry.capo > 12) return false;
+        ids.add(entry.id);
+        return true;
+      });
+    }));
+}
+function restorePersonal() {
+  personalReadId++;
+  personalAvailable = false;
+  if (!validProfile(profile)) { personal = { version: 0, repertoires: {} }; return; }
+  const empty = { name: personalName(profile.name), version: 0, repertoires: {}, profile: null };
+  const stored = readStored(personalKey(profile.name), empty);
+  if (!validPersonal(stored, profile.name)) {
+    console.error("Cópia local do repertório pessoal inválida.");
+    notify("Não foi possível ler a cópia local do repertório pessoal.");
+    personal = empty;
+  } else personal = stored;
+}
+function personalStatus(message) { $("#personal-status").textContent = message; }
+async function fetchPersonal(url, options = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (error) {
+    if (error.name === "AbortError") throw new Error("Tempo de espera esgotado.");
+    throw error;
+  } finally { clearTimeout(timeout); }
+}
+async function fetchPersonalAccount(name) {
+  if (!apiUrl) {
+    const empty = { name: personalName(name), version: 0, repertoires: {}, profile: null };
+    const stored = readStored(personalKey(name), empty);
+    if (!validPersonal(stored, name)) throw new Error("Cópia local do repertório pessoal inválida.");
+    return stored;
+  }
+  const url = new URL(apiUrl);
+  url.searchParams.set("action", "personalRepertoire");
+  url.searchParams.set("name", personalName(name));
+  const response = await fetchPersonal(url.href, { cache: "no-store" });
+  if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+  const result = await response.json();
+  if (result.error) throw new Error(result.error);
+  if (!validPersonal(result, name)) throw new Error("Atualize e reimplante o Apps Script para usar repertórios pessoais.");
+  return result;
+}
+async function savePersonalProfile(name, next, createOnly, expectedVersion) {
+  if (!apiUrl) {
+    const account = await fetchPersonalAccount(name);
+    if (!createOnly || !account.profile) { account.profile = next; account.version++; }
+    return account;
+  }
+  const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: "personalProfile", name: personalName(name), profile: next, createOnly, expectedVersion }) });
+  if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+  const result = await response.json();
+  if (result.error) throw new Error(result.error);
+  if (!validPersonal(result, name) || !result.profile) throw new Error("Resposta inválida do serviço de perfis.");
+  return result;
+}
+async function loadPersonal() {
+  if (!validProfile(profile)) return false;
+  const name = personalName(profile.name);
+  const readId = ++personalReadId;
+  if (!apiUrl) {
+    if (!personal.profile) {
+      personal.profile = profile;
+      personal.version++;
+      try { persist(personalKey(name), personal); }
+      catch (error) { personalAvailable = false; personalStatus(error.message); return false; }
+    }
+    personalAvailable = true;
+    personalStatus("Repertório pessoal somente neste aparelho. Configure o Apps Script para sincronizar. O nome não tem senha.");
+    if (!$("#repertoire-view").hidden) renderSetlist();
+    return true;
+  }
+  if (personalBusy) return false;
+  try {
+    let result = await fetchPersonalAccount(name);
+    if (readId !== personalReadId || !validProfile(profile) || personalName(profile.name) !== name) return false;
+    if (!result.profile) result = await savePersonalProfile(name, profile, true, result.version);
+    if (readId !== personalReadId || !validProfile(profile) || personalName(profile.name) !== name) return false;
+    if (JSON.stringify(result.profile) !== JSON.stringify(profile)) {
+      persist(KEYS.profile, result.profile);
+      profile = result.profile;
+      applyProfile();
+    }
+    persist(personalKey(name), result);
+    personal = result;
+    personalAvailable = true;
+    personalStatus("Repertório sincronizado por nome, sem senha. Qualquer pessoa com o mesmo nome pode acessá-lo.");
+    if (!$("#repertoire-view").hidden) renderSetlist();
+    return true;
+  } catch (error) {
+    if (readId !== personalReadId || !validProfile(profile) || personalName(profile.name) !== name) return false;
+    personalAvailable = false;
+    console.error("Falha ao carregar repertório pessoal.", error);
+    personalStatus(`Não foi possível sincronizar: ${error.message}. Exibindo a última cópia local; alterações exigem conexão.`);
+    return false;
+  }
+}
+async function updatePersonal(action, data) {
+  if (!validProfile(profile)) { notify("Informe seu perfil antes de alterar o repertório."); return false; }
+  if (personalBusy) { notify("Aguarde a operação anterior terminar."); return false; }
+  if (!personalAvailable) { notify("Não foi possível sincronizar o repertório. Conecte-se e tente novamente."); return false; }
+  const name = personalName(profile.name);
+  personalReadId++;
+  personalBusy = true;
+  try {
+    let updated;
+    if (apiUrl) {
+      const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action, name, ...data }) });
+      if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+      updated = await response.json();
+      if (updated.error) throw new Error(updated.error);
+      if (!validPersonal(updated, name)) throw new Error("Resposta inválida do serviço de repertórios.");
+    } else {
+      updated = structuredClone(personal);
+      const day = updated.repertoires[data.date] || { morning: [], evening: [] };
+      const entries = day[data.session];
+      if (action === "personalSet") {
+        const index = entries.findIndex(item => item.id === data.entry.id);
+        if (index < 0) entries.push(data.entry); else entries[index] = data.entry;
+      } else if (action === "personalRemove") {
+        if (!entries.some(item => item.id === data.id)) throw new Error("Música não encontrada no repertório.");
+        day[data.session] = entries.filter(item => item.id !== data.id);
+      } else if (action === "personalImportShared") {
+        const shared = data.entries;
+        if (!shared.length) throw new Error("Não há músicas anteriores para copiar neste turno.");
+        shared.forEach(entry => { if (!entries.some(item => item.id === entry.id)) entries.push(entry); });
+      } else throw new Error("Ação inválida.");
+      updated.repertoires[data.date] = day;
+      updated.version++;
+      if (!validPersonal(updated, name)) throw new Error("Repertório inválido ou limite de músicas atingido.");
+    }
+    try { persist(personalKey(name), updated); }
+    catch (error) {
+      if (!apiUrl) throw error;
+      if (validProfile(profile) && personalName(profile.name) === name) personal = updated;
+      personalStatus("Alteração salva no serviço, mas não foi possível atualizar a cópia local.");
+      notify("Alteração salva no serviço, mas não foi possível atualizar a cópia local.");
+      return false;
+    }
+    if (validProfile(profile) && personalName(profile.name) === name) personal = updated;
+    return true;
+  } catch (error) {
+    console.error("Não foi possível salvar repertório pessoal.", error);
+    notify(`Não foi possível salvar o repertório: ${error.message}`);
+    return false;
+  } finally { personalBusy = false; }
+}
 function today() {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -1007,6 +1232,8 @@ async function start() {
   nextSunday.setDate(nextSunday.getDate() + (7 - nextSunday.getDay()) % 7);
   $("#repertoire-date").value = `${nextSunday.getFullYear()}-${String(nextSunday.getMonth() + 1).padStart(2, "0")}-${String(nextSunday.getDate()).padStart(2, "0")}`;
   applyProfile();
+  restorePersonal();
+  if (validProfile(profile)) loadPersonal().catch(error => console.error("Falha ao carregar repertório pessoal.", error));
   if (!validProfile(profile)) openProfile();
   if (!Array.isArray(localSongs)) { localSongs = []; notify("Não foi possível ler o catálogo local anterior."); }
   if (!Array.isArray(deleted)) deleted = [];
@@ -1036,7 +1263,7 @@ async function loadCatalog() {
     { url: "data/folder-audio.json", label: "índice de áudios", valid: Array.isArray,
       apply: value => {
         audioIndex = value;
-        if (currentSong() && !$("#song-view").hidden) renderAudio(currentSong()).catch(error => notify(`Áudios: ${error.message}`));
+        if (currentSong() && !$("#song-view").hidden && !$("#audio-section").hidden) renderAudio(currentSong()).catch(error => notify(`Áudios: ${error.message}`));
       } },
     { url: "data/catalog-overrides.json", label: "alterações publicadas",
       valid: value => value && Array.isArray(value.songs) && Array.isArray(value.deleted) &&

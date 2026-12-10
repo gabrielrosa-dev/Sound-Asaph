@@ -45,12 +45,13 @@
         <label class="control">Velocidade <input id="scroll-speed" type="range" min="1" max="6" value="2" aria-label="Velocidade da rolagem"></label>
       </div>
       <div class="song-actions"><button id="presentation-button" class="primary" type="button">⛶ Modo culto</button><button id="edit-song" class="subtle admin-only" type="button">Editar</button><button id="delete-song" class="subtle admin-only" type="button">Remover</button></div>
-      <div id="lyrics" class="lyrics"></div>
       <section id="audio-section"><div class="section-title"><h2>Áudios de estudo</h2><label class="subtle admin-only upload">＋ Adicionar<input id="audio-input" type="file" accept="audio/*,video/mp4" multiple hidden></label></div><p class="hint">Áudios adicionados ficam somente neste dispositivo.</p><div id="audio-list"></div></section>
+      <div id="lyrics" class="lyrics"></div>
     </section>
 
     <section id="repertoire-view" class="page" hidden>
       <div class="section-title page-heading"><div><p class="eyebrow">PLANEJAMENTO DO DOMINGO</p><h1>Repertório</h1><p class="page-description">Organize as músicas e prepare cada turno.</p></div></div>
+      <p id="personal-status" class="notice" role="status"></p>
       <div class="repertoire-layout">
         <div class="repertoire-main">
           <section class="card repertoire-planning" aria-labelledby="repertoire-planning-title">
@@ -71,6 +72,7 @@
           </section>
         </div>
       </div>
+      <div id="shared-repertoire-legacy" class="card" hidden><h2>Repertórios anteriores</h2><p class="hint">Há músicas anteriores neste turno, compartilhadas ou salvas neste aparelho. Copie-as para seu repertório pessoal sem alterar os originais.</p><button id="copy-shared-repertoire" class="subtle" type="button">Copiar músicas deste turno</button></div>
       <div id="legacy-setlist" class="card" hidden><h2>Lista anterior, sem data</h2><p class="hint">Abra uma música e adicione-a ao domingo e turno desejados.</p><div id="legacy-setlist-list"></div></div>
     </section>
 
@@ -101,7 +103,8 @@
   <dialog id="profile-dialog">
     <form id="profile-form" class="dialog-body">
       <p class="eyebrow">BEM-VINDO À EQUIPE</p><h2>Como você serve?</h2>
-      <p class="hint">Confirme suas funções para acessar o aplicativo. Você pode alterá-las depois.</p>
+      <p class="hint">Para entrar em outro aparelho, informe o mesmo nome. Para um novo perfil, escolha também suas funções.</p>
+      <p class="hint">O nome identifica seu repertório pessoal. Não há senha: qualquer pessoa que usar o mesmo nome poderá acessá-lo e alterá-lo. Alterar o nome abre outro repertório.</p>
       <label>Seu nome<input id="profile-name" required maxlength="80" autocomplete="name"></label>
       <label>Perfil<select id="profile-role"><option value="member">Membro</option><option value="admin">Líder</option></select></label>
       <fieldset><legend>Instrumentos <span class="hint">(escolha quantos precisar)</span></legend>

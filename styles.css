@@ -80,6 +80,8 @@ body.stage .brand-icon { color: #171326; }
 .toolbar { gap: 12px; padding: 14px; border-radius: 18px; }
 .control { gap: 8px; }
 .song-actions { margin: 20px 0; }
+#audio-section { margin: 24px 0; }
+#audio-section .section-title { margin: 0 0 12px; }
 .lyrics { border-radius: 20px; padding: 28px; }
 .lyrics-section { color: var(--accent); background: var(--soft); border-radius: 6px; padding: 2px 6px; font-family: system-ui,-apple-system,"Segoe UI",sans-serif; font-size: .82em; font-weight: 800; }
 .presentation .lyrics-section { color: #e2d9ff; background: #37314d; }

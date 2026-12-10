@@ -4,11 +4,17 @@
  * como aplicativo da Web, executando como você e com acesso para qualquer pessoa.
  */
 var FILE_NAME = "escala.json";
+var PERSONAL_FILE_NAME = "repertorios-pessoais.json";
 var INSTRUMENTS = ["Teclado", "Violão", "Guitarra", "Baixo", "Bateria"];
 var VOCALS = ["Melodia", "Contralto", "Tenor"];
 
-function doGet() {
-  try { return respond_(readSchedule_()); }
+function doGet(event) {
+  try {
+    if (event && event.parameter && event.parameter.action === "personalRepertoire") {
+      return respond_(readPersonalAccount_(event.parameter.name));
+    }
+    return respond_(readSchedule_());
+  }
   catch (error) { return respond_({ error: "Não foi possível ler a escala: " + error.message }); }
 }
 
@@ -18,6 +24,9 @@ function doPost(event) {
     lock.waitLock(15000);
     if (!event || !event.postData || event.postData.contents.length > 1000000) throw new Error("Requisição inválida ou grande demais.");
     var body = JSON.parse(event.postData.contents);
+    if (["personalSet", "personalRemove", "personalImportShared", "personalProfile"].indexOf(body.action) >= 0) {
+      return respond_(updatePersonalRepertoire_(body));
+    }
     var schedule = readSchedule_();
     if (body.action === "register") {
       var member = cleanMember_(body.member);
@@ -146,11 +155,91 @@ function sanitize_(input) {
   return { version: Number.isSafeInteger(input.version) && input.version >= 0 ? input.version : 0,
     members: members, dates: cleanDates_(input.dates), availability: availability, assignments: assignments, periods: periods, repertoires: repertoires };
 }
-function findFile_() {
+function personalName_(name) {
+  if (typeof name !== "string") throw new Error("Nome de acesso inválido.");
+  var value = name.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase("pt-BR");
+  if (!value || value.length > 80 || /[\u0000-\u001f\u007f]/.test(value)) throw new Error("Nome de acesso inválido.");
+  return value;
+}
+function readPersonalAccounts_() {
+  var found = findFile_(PERSONAL_FILE_NAME);
+  if (!found.file) return [];
+  var accounts = JSON.parse(found.file.getBlob().getDataAsString("UTF-8"));
+  if (!Array.isArray(accounts)) throw new Error("Arquivo de repertórios pessoais inválido.");
+  return accounts;
+}
+function readPersonalAccount_(name) {
+  var key = personalName_(name);
+  var account = readPersonalAccounts_().find(function (item) { return item.name === key; });
+  if (!account) return { name: key, version: 0, repertoires: {}, profile: null };
+  if (!Number.isSafeInteger(account.version) || account.version < 0) throw new Error("Versão do repertório inválida.");
+  if (!account.repertoires || typeof account.repertoires !== "object" || Array.isArray(account.repertoires)) throw new Error("Repertório pessoal inválido.");
+  return { name: key, version: account.version, repertoires: sanitize_({ repertoires: account.repertoires }).repertoires,
+    profile: account.profile == null ? null : cleanPersonalProfile_(account.profile, key) };
+}
+function cleanPersonalProfile_(profile, key) {
+  var member = cleanMember_(profile);
+  if (personalName_(member.name) !== key || ["admin", "member"].indexOf(profile.role) < 0 ||
+      (!member.instruments.length && !member.vocals.length)) throw new Error("Perfil pessoal inválido.");
+  return { id: member.id, name: member.name, role: profile.role, instruments: member.instruments, vocals: member.vocals };
+}
+function updatePersonalRepertoire_(body) {
+  var key = personalName_(body.name);
+  if (body.action !== "personalProfile" && (!validDate_(body.date) || new Date(body.date + "T12:00:00Z").getUTCDay() !== 0 ||
+      ["morning", "evening"].indexOf(body.session) < 0)) throw new Error("Data ou turno inválido.");
+  var accounts = readPersonalAccounts_();
+  var index = accounts.findIndex(function (item) { return item.name === key; });
+  var account = index < 0 ? { name: key, version: 0, repertoires: {}, profile: null } : accounts[index];
+  if (!Number.isSafeInteger(account.version) || account.version < 0) throw new Error("Versão do repertório inválida.");
+  if (!account.repertoires || typeof account.repertoires !== "object" || Array.isArray(account.repertoires)) throw new Error("Repertório pessoal inválido.");
+  account = { name: key, version: account.version, repertoires: sanitize_({ repertoires: account.repertoires }).repertoires,
+    profile: account.profile == null ? null : cleanPersonalProfile_(account.profile, key) };
+  if (body.action === "personalProfile") {
+    if (body.createOnly && account.profile) return account;
+    if (!body.createOnly && body.expectedVersion !== account.version) throw new Error("O perfil mudou em outro aparelho. Atualize e tente novamente.");
+    account.profile = cleanPersonalProfile_(body.profile, key);
+  } else {
+    var day = account.repertoires[body.date] || { morning: [], evening: [] };
+    var entries = day[body.session];
+    if (body.action === "personalSet") {
+      var entry = body.entry;
+      if (!entry || typeof entry !== "object" || typeof entry.id !== "string") throw new Error("Música de repertório inválida.");
+      var existing = entries.findIndex(function (item) { return item.id === entry.id; });
+      if (existing < 0) entries.push(entry);
+      else entries[existing] = entry;
+    } else if (body.action === "personalRemove") {
+      if (typeof body.id !== "string" || !entries.some(function (entry) { return entry.id === body.id; })) throw new Error("Música não encontrada no repertório.");
+      day[body.session] = entries.filter(function (entry) { return entry.id !== body.id; });
+    } else {
+      var shared = readSchedule_().repertoires[body.date];
+      var previous = body.entries === undefined ? [] : body.entries;
+      if (!Array.isArray(previous) || previous.length > 200) throw new Error("Lista de repertório anterior inválida.");
+      var source = previous.concat(shared ? shared[body.session] : []);
+      if (!source.length) throw new Error("Não há músicas anteriores para copiar neste turno.");
+      source.forEach(function (entry) {
+        if (!entry || typeof entry.id !== "string") throw new Error("Música de repertório inválida.");
+        if (!entries.some(function (item) { return item.id === entry.id; })) entries.push(entry);
+      });
+    }
+    account.repertoires[body.date] = day;
+    account.repertoires = sanitize_({ repertoires: account.repertoires }).repertoires;
+  }
+  account.version++;
+  if (index < 0) {
+    if (accounts.length >= 1000) throw new Error("Limite de repertórios pessoais atingido.");
+    accounts.push(account);
+  } else accounts[index] = account;
+  var found = findFile_(PERSONAL_FILE_NAME);
+  var content = JSON.stringify(accounts, null, 2);
+  if (found.file) found.file.setContent(content);
+  else found.folder.createFile(PERSONAL_FILE_NAME, content, MimeType.PLAIN_TEXT);
+  return account;
+}
+function findFile_(name) {
   var id = PropertiesService.getScriptProperties().getProperty("FOLDER_ID");
   if (!id) throw new Error("Configure FOLDER_ID nas propriedades do script.");
   var folder = DriveApp.getFolderById(id);
-  var files = folder.getFilesByName(FILE_NAME);
+  var files = folder.getFilesByName(name || FILE_NAME);
   return { folder: folder, file: files.hasNext() ? files.next() : null };
 }
 function readSchedule_() {

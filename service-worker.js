@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE = "sound-asaph-shell-v25";
+const CACHE = "sound-asaph-shell-v26";
 const ASSETS = ["./", "./index.html", "./styles.css", "./app.js", "./config.js",
   "./manifest.webmanifest", "./icons/icon.svg", "./icons/icon-192.png",
   "./icons/icon-512.png", "./data/songs.json", "./data/folder-songs.json",

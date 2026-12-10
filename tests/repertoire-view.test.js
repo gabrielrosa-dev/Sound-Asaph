@@ -18,7 +18,7 @@ test("repertório apresenta contagem, ordem e ajustes do turno selecionado", () 
   const nodes = {
     "#setlist-list": node("div"), "#setlist-count": node("span"),
     "#repertoire-date": { value: "2026-12-13" },
-    "#legacy-setlist-list": node("div"), "#legacy-setlist": {}
+    "#legacy-setlist-list": node("div"), "#legacy-setlist": {}, "#shared-repertoire-legacy": {}
   };
   let entries = [
     { id: "one", transpose: 2, capo: 3 },
@@ -34,6 +34,8 @@ test("repertório apresenta contagem, ordem e ajustes do turno selecionado", () 
     songs: [{ id: "one", title: "Canção", artist: "Artista", key: "C" }],
     transposeKey: (key, steps) => `${key}+${steps}`,
     profile: { role: "admin" },
+    schedule: { repertoires: {} },
+    previousRepertoireEntries: () => [],
     setlist: []
   };
   vm.createContext(context);
