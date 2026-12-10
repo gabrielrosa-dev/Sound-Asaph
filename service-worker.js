@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE = "sound-asaph-shell-v21";
+const CACHE = "sound-asaph-shell-v22";
 const ASSETS = ["./", "./index.html", "./styles.css", "./app.js", "./config.js",
   "./manifest.webmanifest", "./icons/icon.svg", "./icons/icon-192.png",
   "./icons/icon-512.png", "./data/songs.json", "./data/folder-songs.json",
@@ -22,15 +22,19 @@ self.addEventListener("fetch", event => {
       (!URLS.has(url.href) && request.mode !== "navigate")) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
+    const cached = await cache.match(request) ||
+      (request.mode === "navigate" ? await cache.match("./index.html") : null);
+    const controller = cached ? new AbortController() : null;
+    const timeout = controller ? setTimeout(() => controller.abort(), 5000) : null;
     try {
-      const response = await fetch(request);
+      const response = await fetch(request, controller ? { signal: controller.signal } : undefined);
       if (response.ok) await cache.put(request, response.clone());
       return response;
     } catch (error) {
-      const cached = await cache.match(request) ||
-        (request.mode === "navigate" ? await cache.match("./index.html") : null);
       if (cached) return cached;
       throw error;
+    } finally {
+      if (timeout !== null) clearTimeout(timeout);
     }
   })());
 });

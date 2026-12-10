@@ -39,6 +39,7 @@ let presentIds = [];
 let presentEntries = [];
 let presentIndex = 0;
 let catalogCategory = "all";
+let catalogLoading = true;
 let repertoireSession = "morning";
 let instrumentPriority = [];
 let vocalPriority = [];
@@ -206,7 +207,7 @@ function renderCatalog() {
   $("#song-count").textContent = `· ${visible.length}`;
   const list = $("#song-list");
   list.replaceChildren();
-  if (!visible.length) list.append(element("p", "hint", "Nenhuma música encontrada."));
+  if (!visible.length) list.append(element("p", "hint", catalogLoading ? "Carregando músicas..." : "Nenhuma música encontrada."));
   for (const song of visible) {
     const card = button("", "song-card", () => selectSong(song.id));
     const info = element("span");
@@ -945,30 +946,64 @@ async function start() {
   $("#repertoire-date").value = `${nextSunday.getFullYear()}-${String(nextSunday.getMonth() + 1).padStart(2, "0")}-${String(nextSunday.getDate()).padStart(2, "0")}`;
   applyProfile();
   if (!validProfile(profile)) openProfile();
-  try {
-    const responses = await Promise.all(["data/songs.json", "data/folder-songs.json", "data/folder-audio.json", "data/catalog-overrides.json"].map(url => fetch(url)));
-    if (responses.some(response => !response.ok)) throw new Error("Um dos arquivos do catálogo não está disponível.");
-    const [demo, folder, audio, overrides] = await Promise.all(responses.map(response => response.json()));
-    if (!Array.isArray(demo) || !Array.isArray(folder) || !Array.isArray(audio) || !overrides ||
-        !Array.isArray(overrides.songs) || !Array.isArray(overrides.deleted) || !overrides.edits ||
-        typeof overrides.edits !== "object" || Array.isArray(overrides.edits)) throw new Error("Formato de catálogo inválido.");
-    bundled = [...demo, ...folder]; audioIndex = audio; published = overrides;
-    $("#catalog-status").textContent = "Catálogo carregado. Após a primeira visita, as cifras publicadas ficam disponíveis offline.";
-  } catch (error) {
-    console.error("Falha ao carregar catálogo publicado.", error);
-    $("#catalog-status").textContent = `Não foi possível carregar o catálogo publicado: ${error.message}. Músicas locais continuam disponíveis.`;
-  }
   if (!Array.isArray(localSongs)) { localSongs = []; notify("Não foi possível ler o catálogo local anterior."); }
   if (!Array.isArray(deleted)) deleted = [];
   if (!Array.isArray(setlist)) setlist = [];
   if (!edits || typeof edits !== "object" || Array.isArray(edits)) edits = {};
   rebuildCatalog(); renderCatalog();
-  if (apiUrl) { await loadSchedule(); renderCatalog(); }
   if ("serviceWorker" in navigator && window.isSecureContext) {
     navigator.serviceWorker.register("./service-worker.js").catch(error => {
       console.error("Falha ao instalar o cache offline.", error);
       notify("Não foi possível preparar o aplicativo para uso offline.");
     });
   }
+  if (apiUrl) loadSchedule().catch(error => console.error("Falha ao atualizar escala.", error));
+  await loadCatalog();
+}
+
+async function loadCatalog() {
+  let demo = [];
+  let folder = [];
+  let pending = 4;
+  const failures = [];
+  const parts = [
+    { url: "data/songs.json", label: "músicas de demonstração", valid: Array.isArray,
+      apply: value => { demo = value; bundled = [...demo, ...folder]; } },
+    { url: "data/folder-songs.json", label: "músicas do catálogo", valid: Array.isArray,
+      apply: value => { folder = value; bundled = [...demo, ...folder]; } },
+    { url: "data/folder-audio.json", label: "índice de áudios", valid: Array.isArray,
+      apply: value => {
+        audioIndex = value;
+        if (currentSong() && !$("#song-view").hidden) renderAudio(currentSong()).catch(error => notify(`Áudios: ${error.message}`));
+      } },
+    { url: "data/catalog-overrides.json", label: "alterações publicadas",
+      valid: value => value && Array.isArray(value.songs) && Array.isArray(value.deleted) &&
+        value.edits && typeof value.edits === "object" && !Array.isArray(value.edits),
+      apply: value => { published = value; } }
+  ];
+  await Promise.all(parts.map(async part => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(part.url, { signal: controller.signal });
+      if (!response.ok) throw new Error(`resposta ${response.status}`);
+      const value = await response.json();
+      if (!part.valid(value)) throw new Error("formato inválido");
+      part.apply(value);
+      rebuildCatalog();
+      renderCatalog();
+    } catch (error) {
+      const reason = error.name === "AbortError" ? "tempo de espera esgotado" : error.message;
+      console.error(`Falha ao carregar ${part.label}.`, error);
+      failures.push(`${part.label}: ${reason}`);
+    } finally {
+      clearTimeout(timeout);
+      pending--;
+      if (!pending) { catalogLoading = false; renderCatalog(); }
+      const errors = failures.length ? `Não foi possível carregar ${failures.join("; ")}. Verifique a conexão e atualize a página.` : "";
+      $("#catalog-status").textContent = pending ? `Carregando catálogo... ${errors}` :
+        errors || "Catálogo carregado. Após a primeira visita, as cifras publicadas ficam disponíveis offline.";
+    }
+  }));
 }
 start();
