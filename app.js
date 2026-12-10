@@ -733,33 +733,47 @@ async function audioRequest(method, value) {
 async function renderAudio(song) {
   audioUrls.forEach(url => URL.revokeObjectURL(url)); audioUrls = [];
   const list = $("#audio-list");
-  list.replaceChildren(element("p", "hint", "Carregando áudios..."));
+  list.replaceChildren(element("p", "audio-empty", "Carregando áudios..."));
   const tracks = await audioRequest("getAll");
   if (song.id !== currentId || $("#audio-section").hidden) return;
   const matching = tracks.filter(track => track.songId === song.id ||
     (song.folderId && track.folderId === song.folderId && track.audioKey === song.audioKey));
   const published = audioIndex.filter(track => song.folderId && track.folderId === song.folderId && track.audioKey === song.audioKey);
   list.replaceChildren();
-  if (!matching.length && !published.length) list.append(element("p", "hint", "Nenhum áudio disponível para esta música."));
+  if (!matching.length && !published.length) list.append(element("p", "audio-empty", "Nenhum áudio disponível para esta música."));
   for (const track of [...matching, ...published]) {
     const row = element("div", "audio-row");
-    row.append(element("span", "", track.label || track.fileName || "Áudio"));
+    const name = track.label || track.fileName || "Áudio";
+    const heading = element("div", "audio-row-heading");
+    const icon = element("span", "audio-icon", "♫");
+    icon.setAttribute("aria-hidden", "true");
+    const info = element("div", "audio-info");
+    info.append(element("strong", "audio-name", name),
+      element("span", "audio-source", track.blob ? "Neste dispositivo" : "Catálogo"));
+    heading.append(icon, info);
     const player = document.createElement("audio");
     player.controls = true; player.preload = "none";
+    player.setAttribute("aria-label", `Reproduzir ${name}`);
     if (track.blob) { const url = URL.createObjectURL(track.blob); audioUrls.push(url); player.src = url; }
     else player.src = `musicas/${track.path.split("/").map(encodeURIComponent).join("/")}`;
     player.addEventListener("error", () => notify("Áudio indisponível. Confira se o arquivo foi publicado ou adicione-o neste aparelho."));
-    row.append(player);
-    if (track.blob && profile?.role === "admin") row.append(button("Remover", "subtle", async () => {
-      if (!confirm("Remover este áudio do aparelho?")) return;
-      try { await audioRequest("delete", track.id); await renderAudio(song); }
-      catch (error) { notify(`Não foi possível remover o áudio: ${error.message}`); }
-    }));
+    if (track.blob && profile?.role === "admin") {
+      const remove = button("Remover", "subtle audio-remove", async () => {
+        if (!confirm("Remover este áudio do aparelho?")) return;
+        try { await audioRequest("delete", track.id); await renderAudio(song); }
+        catch (error) { notify(`Não foi possível remover o áudio: ${error.message}`); }
+      });
+      remove.setAttribute("aria-label", `Remover áudio ${name}`);
+      heading.append(remove);
+    }
+    row.append(heading, player);
     list.append(row);
   }
 }
+$("#audio-add").addEventListener("click", () => $("#audio-input").click());
 $("#audio-input").addEventListener("change", async event => {
   if (profile?.role !== "admin" || !currentSong()) return;
+  if (!event.target.files.length) return;
   const song = currentSong();
   try {
     for (const file of event.target.files) {
