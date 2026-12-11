@@ -37,14 +37,6 @@
     <section id="song-view" class="page" hidden>
       <button id="back-catalog" class="text-button" type="button">← Catálogo</button>
       <div class="song-header"><div><p id="song-artist" class="eyebrow"></p><h1 id="song-title"></h1><p id="key-summary" class="hint"></p></div><button id="setlist-toggle" class="subtle" type="button">＋ Repertório</button></div>
-      <div class="toolbar">
-        <div class="control"><span>Tom</span><button id="transpose-down" aria-label="Descer tom" type="button">−</button><strong id="current-key">—</strong><button id="transpose-up" aria-label="Subir tom" type="button">＋</button></div>
-        <label class="control">Capo <select id="capo" aria-label="Casa do capotraste"><option value="0">Sem capo</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
-        <div class="control"><span>Fonte</span><button id="font-down" aria-label="Diminuir fonte" type="button">A−</button><button id="font-up" aria-label="Aumentar fonte" type="button">A＋</button></div>
-        <button id="scroll-button" class="subtle" type="button" aria-pressed="false">▶ Auto-scroll</button>
-        <label class="control">Velocidade <input id="scroll-speed" type="range" min="1" max="6" value="2" aria-label="Velocidade da rolagem"></label>
-      </div>
-      <div class="song-actions"><button id="presentation-button" class="primary" type="button">⛶ Modo culto</button><button id="edit-song" class="subtle admin-only" type="button">Editar</button><button id="delete-song" class="subtle admin-only" type="button">Remover</button></div>
       <section id="audio-section" aria-labelledby="audio-title">
         <div class="audio-section-header">
           <div><p class="eyebrow">PARA ENSAIAR</p><h2 id="audio-title">Áudios de estudo</h2><p class="hint">Ouça as faixas para se preparar. Áudios adicionados ficam somente neste dispositivo.</p></div>
@@ -53,6 +45,14 @@
         </div>
         <div id="audio-list"></div>
       </section>
+      <div class="toolbar">
+        <div class="control"><span>Tom</span><button id="transpose-down" aria-label="Descer tom" type="button">−</button><strong id="current-key">—</strong><button id="transpose-up" aria-label="Subir tom" type="button">＋</button></div>
+        <label class="control">Capo <select id="capo" aria-label="Casa do capotraste"><option value="0">Sem capo</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select></label>
+        <div class="control"><span>Fonte</span><button id="font-down" aria-label="Diminuir fonte" type="button">A−</button><button id="font-up" aria-label="Aumentar fonte" type="button">A＋</button></div>
+        <button id="scroll-button" class="subtle" type="button" aria-pressed="false">▶ Auto-scroll</button>
+        <label class="control">Velocidade <input id="scroll-speed" type="range" min="1" max="6" value="2" aria-label="Velocidade da rolagem"></label>
+      </div>
+      <div class="song-actions"><button id="presentation-button" class="primary" type="button">⛶ Modo culto</button><button id="edit-song" class="subtle admin-only" type="button">Editar</button><button id="delete-song" class="subtle admin-only" type="button">Remover</button></div>
       <div id="lyrics" class="lyrics"></div>
     </section>
 
