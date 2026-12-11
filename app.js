@@ -741,18 +741,21 @@ async function renderAudio(song) {
   const published = audioIndex.filter(track => song.folderId && track.folderId === song.folderId && track.audioKey === song.audioKey);
   list.replaceChildren();
   if (!matching.length && !published.length) list.append(element("p", "audio-empty", "Nenhum áudio disponível para esta música."));
-  for (const track of [...matching, ...published]) {
+  for (const [index, track] of [...matching, ...published].entries()) {
     const row = element("div", "audio-row");
     const name = track.label || track.fileName || "Áudio";
     const heading = element("div", "audio-row-heading");
+    const headingContent = element("div", "audio-heading-content");
     const icon = element("span", "audio-icon", "♫");
     icon.setAttribute("aria-hidden", "true");
     const info = element("div", "audio-info");
     info.append(element("strong", "audio-name", name),
       element("span", "audio-source", track.blob ? "Neste dispositivo" : "Catálogo"));
-    heading.append(icon, info);
+    headingContent.append(icon, info);
+    heading.append(headingContent);
     const player = document.createElement("audio");
     player.controls = true; player.preload = "none";
+    player.id = `audio-player-${index}`;
     player.setAttribute("aria-label", `Reproduzir ${name}`);
     if (track.blob) { const url = URL.createObjectURL(track.blob); audioUrls.push(url); player.src = url; }
     else player.src = `musicas/${track.path.split("/").map(encodeURIComponent).join("/")}`;
@@ -766,6 +769,15 @@ async function renderAudio(song) {
       remove.setAttribute("aria-label", `Remover áudio ${name}`);
       heading.append(remove);
     }
+    const toggle = button("", "audio-toggle", () => {
+      const expanded = row.classList.toggle("is-expanded");
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.setAttribute("aria-label", `${expanded ? "Recolher" : "Expandir"} áudio ${name}`);
+    });
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-controls", player.id);
+    toggle.setAttribute("aria-label", `Expandir áudio ${name}`);
+    headingContent.append(toggle);
     row.append(heading, player);
     list.append(row);
   }
