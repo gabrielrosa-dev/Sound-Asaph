@@ -57,6 +57,7 @@
     </section>
 
     <section id="repertoire-view" class="page" hidden>
+      <button id="repertoire-back-schedule" class="text-button" type="button" hidden>← Voltar para escalas</button>
       <div class="section-title page-heading"><div><p class="eyebrow">PLANEJAMENTO DO DOMINGO</p><h1>Repertório</h1><p class="page-description">Organize as músicas e prepare cada turno.</p></div></div>
       <p id="personal-status" class="notice" role="status"></p>
       <div class="repertoire-layout">
@@ -96,8 +97,15 @@
       </div>
       <div class="section-title schedule-list-heading"><div><p class="eyebrow">VISÃO DO MÊS</p><h2>Datas e disponibilidade</h2></div></div>
       <div id="schedule-dates" class="schedule-list"></div>
-      <div class="card admin-only"><div class="section-title"><h2>Cadastros</h2><button id="refresh-users" class="subtle" type="button">Atualizar cadastros</button></div><p class="hint">Clique em Atualizar cadastros para carregar a lista. Edite perfis ou remova membros ativos; o perfil e o repertório pessoal são mantidos na planilha.</p><div id="admin-users-list"></div></div>
-      <div class="card admin-only"><h2>Equipe</h2><p class="hint">Membros aparecem após cadastrarem seu perfil e sincronizarem a escala.</p><div id="members-list"></div></div>
+      <div id="team-management" class="card admin-only">
+        <div class="section-title team-management-heading">
+          <div><p class="eyebrow">GESTÃO DA EQUIPE</p><h2>Equipe e cadastros</h2></div>
+          <button id="refresh-users" class="subtle" type="button">Atualizar cadastros</button>
+        </div>
+        <p class="hint">Uma lista única dos perfis e da escala. “Na escala” participa das datas; “Fora da escala” tem cadastro, mas ainda não entrou na equipe.</p>
+        <p id="team-management-status" class="hint" role="status">Atualize os cadastros para ver todos os perfis.</p>
+        <div id="team-management-list"></div>
+      </div>
     </section>
   </main>
 
@@ -108,6 +116,24 @@
     <button id="nav-schedule" type="button"><span>▦</span>Escalas</button>
   </nav>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+
+  <dialog id="schedule-suggestion-dialog">
+    <div class="dialog-body">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">PRÉVIA DA ESCALA</p><h2 id="suggestion-title">Sugestão do mês</h2></div>
+        <button class="icon-button" type="button" data-close="schedule-suggestion-dialog" aria-label="Fechar">✕</button>
+      </div>
+      <p id="suggestion-summary" class="notice" role="status"></p>
+      <p id="suggestion-guidance" class="hint"></p>
+      <div id="suggestion-preview-list" class="suggestion-preview-list"></div>
+      <p id="suggestion-overwrite-warning" class="notice" data-type="warning">Ao aplicar, as equipes já atribuídas nas datas futuras deste mês serão substituídas. As datas passadas serão preservadas.</p>
+      <p id="suggestion-save-error" class="error" role="alert" hidden></p>
+      <div class="button-row">
+        <button class="subtle" type="button" data-close="schedule-suggestion-dialog">Voltar</button>
+        <button id="apply-schedule-suggestion" class="primary" type="button">Aplicar sugestão</button>
+      </div>
+    </div>
+  </dialog>
 
   <dialog id="profile-dialog">
     <form id="profile-form" class="dialog-body">

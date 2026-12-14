@@ -52,3 +52,30 @@ test("repertório apresenta contagem, ordem e ajustes do turno selecionado", () 
   assert.equal(nodes["#setlist-count"].textContent, "0 músicas");
   assert.equal(nodes["#setlist-list"].children[0].className, "setlist-empty");
 });
+
+test("retorno para escalas só aparece quando o repertório veio de uma data da escala", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const showPage = source.match(/function showPage\(name\) \{[\s\S]*?\n\}/);
+  assert.ok(showPage);
+  const node = () => ({ hidden: false, classList: { toggle() {} } });
+  const nodes = Object.fromEntries([
+    "#catalogo", "#song-view", "#schedule-view", "#repertoire-view",
+    "#repertoire-back-schedule", "#nav-catalog", "#nav-repertoire", "#nav-schedule"
+  ].map(selector => [selector, node()]));
+  const context = {
+    repertoireReturnToSchedule: true,
+    stopScroll() {},
+    window: { scrollTo() {} },
+    $: selector => nodes[selector]
+  };
+  vm.createContext(context);
+  vm.runInContext(showPage[0], context);
+
+  context.showPage("repertoire");
+  assert.equal(nodes["#repertoire-back-schedule"].hidden, false);
+  context.showPage("schedule");
+  assert.equal(nodes["#repertoire-back-schedule"].hidden, true);
+  assert.equal(context.repertoireReturnToSchedule, false);
+  context.showPage("repertoire");
+  assert.equal(nodes["#repertoire-back-schedule"].hidden, true);
+});

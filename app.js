@@ -48,6 +48,7 @@ let presentIndex = 0;
 let catalogCategory = "all";
 let catalogLoading = true;
 let repertoireSession = "morning";
+let repertoireReturnToSchedule = false;
 let instrumentPriority = [];
 let vocalPriority = [];
 let timer = null;
@@ -56,7 +57,10 @@ let audioUrls = [];
 let schedulePassword = "";
 let scheduleBusy = false;
 let adminUsers = [];
+let adminUsersLoaded = false;
+let adminUsersMessage = "Atualize os cadastros para ver todos os perfis.";
 let adminUserBeingEdited = null;
+let pendingScheduleSuggestion = null;
 let scheduleSupportsRepertoires = !apiUrl;
 let toastTimer;
 
@@ -122,10 +126,12 @@ function button(text, className, handler) {
 
 function showPage(name) {
   stopScroll();
+  if (name !== "repertoire") repertoireReturnToSchedule = false;
   $("#catalogo").hidden = name !== "catalog";
   $("#song-view").hidden = name !== "song";
   $("#schedule-view").hidden = name !== "schedule";
   $("#repertoire-view").hidden = name !== "repertoire";
+  $("#repertoire-back-schedule").hidden = name !== "repertoire" || !repertoireReturnToSchedule;
   $("#nav-catalog").classList.toggle("active", name === "catalog" || name === "song");
   $("#nav-repertoire").classList.toggle("active", name === "repertoire");
   $("#nav-schedule").classList.toggle("active", name === "schedule");
@@ -563,6 +569,7 @@ function renderSetlist() {
   }
   $("#shared-repertoire-legacy").hidden = !previousRepertoireEntries(date, session).length;
 }
+$("#repertoire-back-schedule").addEventListener("click", () => showPage("schedule"));
 $("#repertoire-go-catalog").addEventListener("click", () => showPage("catalog"));
 $("#copy-shared-repertoire").addEventListener("click", async () => {
   const date = $("#repertoire-date").value;
@@ -613,6 +620,7 @@ $("#confirm-add-repertoire").addEventListener("click", async () => {
   });
 });
 $("#nav-repertoire").addEventListener("click", async () => {
+  repertoireReturnToSchedule = false;
   showPage("repertoire");
   await loadSchedule();
   await loadPersonal();
@@ -1213,6 +1221,81 @@ async function runScheduleAction(buttonElement, pendingText, successText, action
     return saved;
   }, restoreText);
 }
+function rolePriority(member, role) {
+  const order = INSTRUMENTS.includes(role) ? member.instruments : (member.vocals || (member.vocal ? [member.vocal] : []));
+  const index = Array.isArray(order) ? order.indexOf(role) : -1;
+  return index < 0 ? 999 : index;
+}
+function createScheduleSuggestion(month) {
+  const dates = scheduleDates(month).filter(date => date >= today());
+  const counts = Object.fromEntries(schedule.members.map(member => [member.id, 0]));
+  const assignments = {};
+  const roles = [...VOCALS, ...INSTRUMENTS];
+  for (const date of dates) {
+    const candidates = schedule.members.filter(member => (schedule.availability[member.id] || []).includes(date));
+    const selected = [];
+    const availableRoles = roles.filter(role => candidates.some(member => memberRoles(member).includes(role)));
+    availableRoles.sort((a, b) => candidates.filter(member => memberRoles(member).includes(a)).length -
+      candidates.filter(member => memberRoles(member).includes(b)).length);
+    for (const role of availableRoles) {
+      const eligible = candidates.filter(member => !selected.includes(member) && memberRoles(member).includes(role))
+        .sort((a, b) => rolePriority(a, role) - rolePriority(b, role) ||
+          counts[a.id] - counts[b.id] || a.name.localeCompare(b.name, "pt-BR"));
+      if (eligible.length) {
+        selected.push(eligible[0]);
+        counts[eligible[0].id]++;
+      }
+    }
+    assignments[date] = selected.map(member => member.id);
+  }
+  const assignedDateCount = dates.filter(date => assignments[date].length > 0).length;
+  return {
+    month,
+    dates,
+    assignments,
+    assignedDateCount,
+    emptyDates: dates.filter(date => assignments[date].length === 0),
+    assignmentCount: Object.values(assignments).reduce((sum, ids) => sum + ids.length, 0)
+  };
+}
+function renderScheduleSuggestion(suggestion) {
+  const [year, month] = suggestion.month.split("-").map(Number);
+  const monthLabel = new Date(year, month - 1, 1, 12).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  $("#suggestion-title").textContent = `Sugestão — ${monthLabel}`;
+  const complete = suggestion.dates.length > 0 && suggestion.emptyDates.length === 0;
+  $("#suggestion-summary").textContent = !suggestion.dates.length
+    ? "Não há datas futuras neste mês para sugerir."
+    : suggestion.assignmentCount
+      ? `${suggestion.assignedDateCount} de ${suggestion.dates.length} datas futuras com equipe · ${suggestion.assignmentCount} ${suggestion.assignmentCount === 1 ? "participação" : "participações"} sugeridas.`
+      : "Nenhuma equipe foi sugerida para as datas futuras.";
+  $("#suggestion-summary").dataset.type = suggestion.assignmentCount ? (complete ? "success" : "warning") : "error";
+  $("#suggestion-guidance").textContent = !suggestion.dates.length
+    ? "As datas passadas são preservadas. Selecione outro mês para gerar uma nova sugestão."
+    : suggestion.assignmentCount
+      ? (suggestion.emptyDates.length
+      ? `${suggestion.emptyDates.length} ${suggestion.emptyDates.length === 1 ? "data ficou" : "datas ficaram"} sem equipe. Revise as disponibilidades antes de aplicar.`
+      : "Confira os nomes abaixo. A escala atual só será alterada quando você aplicar a sugestão.")
+      : "Ninguém marcou disponibilidade nas datas futuras. Abra a votação e peça que a equipe marque os dias em que pode servir.";
+  const preview = $("#suggestion-preview-list");
+  preview.replaceChildren();
+  const members = new Map(schedule.members.map(member => [member.id, member]));
+  for (const date of suggestion.dates) {
+    const row = element("div", "suggestion-preview-row");
+    const header = element("div", "suggestion-preview-heading");
+    header.append(element("strong", "", dateLabel(date)));
+    if (schedule.dates.includes(date)) header.append(element("span", "date-kind", "Data especial"));
+    const names = suggestion.assignments[date].map(id => members.get(id)).filter(Boolean)
+      .map(member => `${member.name} · ${memberRoles(member).join(", ") || "Membro"}`);
+    row.append(header, element("p", names.length ? "suggestion-team" : "suggestion-empty",
+      names.length ? names.join(" · ") : "Sem disponibilidade marcada."));
+    preview.append(row);
+  }
+  const applyButton = $("#apply-schedule-suggestion");
+  $("#suggestion-save-error").hidden = true;
+  $("#suggestion-save-error").textContent = "";
+  applyButton.disabled = suggestion.assignmentCount === 0;
+  applyButton.textContent = suggestion.assignmentCount ? "Aplicar e substituir equipes" : "Sem equipe para aplicar";
+}
 function renderSchedule() {
   if (!validProfile(profile)) return;
   const month = $("#schedule-month").value;
@@ -1233,6 +1316,7 @@ function renderSchedule() {
     if (specialDate) header.append(element("span", "date-kind", "Data especial"));
     if (isSunday(date)) header.append(button("Repertório", "subtle", () => {
       $("#repertoire-date").value = date;
+      repertoireReturnToSchedule = true;
       showPage("repertoire");
       renderSetlist();
     }));
@@ -1265,7 +1349,10 @@ function renderSchedule() {
     const availability = element("label", "choices");
     const input = document.createElement("input");
     input.type = "checkbox"; input.checked = (schedule.availability[profile.id] || []).includes(date);
-    input.disabled = !periodOpen(month);
+    const votingOpen = periodOpen(month);
+    const datePassed = date < today();
+    input.disabled = !votingOpen || datePassed;
+    if (datePassed && input.checked) input.title = "Disponibilidade registrada anteriormente; esta data já passou.";
     input.addEventListener("change", async () => {
       const selected = input.checked;
       input.disabled = true;
@@ -1274,7 +1361,7 @@ function renderSchedule() {
       if (!updated) renderSchedule();
       else notify("Disponibilidade atualizada.", apiUrl ? "success" : "warning");
     });
-    availability.append(input, document.createTextNode(periodOpen(month) ? "Posso servir nesta data" : "Votação fechada"));
+    availability.append(input, document.createTextNode(datePassed ? "Data já passou" : votingOpen ? "Posso servir nesta data" : "Votação fechada"));
     row.append(availability);
     if (profile?.role === "admin" && !period?.locked) {
       const select = document.createElement("select");
@@ -1294,41 +1381,64 @@ function renderSchedule() {
     }
     list.append(row);
   }
-  const memberList = $("#members-list");
-  memberList.replaceChildren();
-  if (!schedule.members.length) memberList.append(element("p", "hint", "Nenhum membro cadastrado."));
-  for (const member of schedule.members) {
-    const row = element("div", "member-line");
-    row.append(element("span", "", `${member.name} · ${memberRoles(member).join(", ") || "Sem função"}`));
-    if (profile?.role === "admin") row.append(button("Remover", "subtle", async event => {
-      if (!confirm(`Remover ${member.name} da escala?`)) return;
-      await runScheduleAction(event.currentTarget, "Removendo membro…", "Membro removido da escala.", () => saveAdmin(next => {
-        next.members = next.members.filter(item => item.id !== member.id);
-        delete next.availability[member.id];
-        Object.keys(next.assignments).forEach(date => { next.assignments[date] = next.assignments[date].filter(id => id !== member.id); });
-      }));
-    }));
-    memberList.append(row);
-  }
+  renderTeamManagement();
 }
-function renderAdminUsers(message = "") {
-  const list = $("#admin-users-list");
+async function removeScheduleMember(member, buttonElement) {
+  if (!confirm(`Remover ${member.name} da escala?`)) return;
+  await runScheduleAction(buttonElement, "Removendo membro…", "Membro removido da escala.", () => saveAdmin(next => {
+    next.members = next.members.filter(item => item.id !== member.id);
+    delete next.availability[member.id];
+    Object.keys(next.assignments).forEach(date => { next.assignments[date] = next.assignments[date].filter(id => id !== member.id); });
+  }));
+}
+function renderTeamManagement() {
+  const list = $("#team-management-list");
   list.replaceChildren();
-  if (message) { list.append(element("p", "hint", message)); return; }
-  if (!adminUsers.length) { list.append(element("p", "hint", "Nenhum perfil cadastrado.")); return; }
-  for (const user of adminUsers) {
-    const row = element("div", "member-line");
-    const roles = [...user.profile.instruments, ...user.profile.vocals].join(", ") || "Sem função";
-    row.append(element("span", "", `${user.name} · ${roles} · ${user.active ? "Ativo" : "Inativo"}`));
-    row.append(button("Editar", "subtle", () => openAdminUserEditor(user)));
-    row.append(button(user.active ? "Remover da equipe" : "Reativar", "subtle", event =>
-      setAdminUserActive(user, !user.active, event.currentTarget)));
+  $("#team-management-status").textContent = adminUsersMessage;
+  const listedMembers = new Set();
+  const entries = adminUsersLoaded ? adminUsers.map(user => {
+    const member = schedule.members.find(item => item.id === user.profile.id) || null;
+    if (member) listedMembers.add(member.id);
+    return { user, member };
+  }) : [];
+  schedule.members.forEach(member => {
+    if (!listedMembers.has(member.id)) entries.push({ user: null, member });
+  });
+  entries.sort((a, b) => (a.user?.name || a.member?.name || "").localeCompare(b.user?.name || b.member?.name || "", "pt-BR"));
+  if (!entries.length) {
+    list.append(element("p", "hint", adminUsersLoaded ? "Nenhum cadastro ou membro na escala." : "Nenhum membro na escala ainda."));
+    return;
+  }
+  for (const { user, member } of entries) {
+    const name = user?.name || member.name;
+    const roles = user
+      ? [...user.profile.instruments, ...user.profile.vocals].join(", ") || "Sem função"
+      : memberRoles(member).join(", ") || "Sem função";
+    const row = element("div", "member-line team-management-row");
+    const identity = element("div", "team-person");
+    identity.append(element("strong", "", name), element("span", "hint", roles));
+    const state = !user ? adminUsersLoaded ? "Na escala · cadastro não localizado" : "Na escala"
+      : !user.active ? "Cadastro inativo"
+        : member ? "Na escala" : "Cadastro ativo · fora da escala";
+    const stateClass = !user || (user.active && member) ? "team-state-on"
+      : user.active ? "team-state-pending" : "team-state-off";
+    row.append(identity, element("span", `team-state ${stateClass}`, state));
+    const actions = element("div", "team-actions");
+    if (user) {
+      actions.append(button("Editar perfil", "subtle", () => openAdminUserEditor(user)));
+      actions.append(button(user.active ? "Remover da equipe" : "Reativar", "subtle", event =>
+        setAdminUserActive(user, !user.active, event.currentTarget)));
+    } else if (profile?.role === "admin") {
+      actions.append(button("Remover da escala", "subtle", event => removeScheduleMember(member, event.currentTarget)));
+    }
+    if (actions.childElementCount) row.append(actions);
     list.append(row);
   }
 }
 async function loadAdminUsers() {
   if (profile?.role !== "admin") return;
-  renderAdminUsers("Carregando cadastros...");
+  adminUsersMessage = adminUsersLoaded ? "Atualizando cadastros…" : "Carregando cadastros…";
+  renderTeamManagement();
   try {
     const result = await postAdmin({ action: "adminListUsers" });
     if (!Array.isArray(result.users) || result.users.some(user =>
@@ -1337,10 +1447,14 @@ async function loadAdminUsers() {
       throw new Error("Resposta inválida ao carregar os cadastros.");
     }
     adminUsers = result.users;
-    renderAdminUsers();
+    adminUsersLoaded = true;
+    const count = adminUsers.length;
+    adminUsersMessage = count ? `${count} ${count === 1 ? "cadastro carregado" : "cadastros carregados"}.` : "Nenhum perfil cadastrado na planilha.";
+    renderTeamManagement();
   } catch (error) {
     console.error("Não foi possível carregar os cadastros da equipe.", error);
-    renderAdminUsers(`Não foi possível carregar cadastros: ${error.message}`);
+    adminUsersMessage = `Não foi possível carregar cadastros: ${error.message}`;
+    renderTeamManagement();
   }
 }
 function openAdminUserEditor(user) {
@@ -1454,33 +1568,31 @@ $("#add-date").addEventListener("click", async () => {
       return result;
     });
 });
-$("#generate-schedule").addEventListener("click", async () => {
+$("#generate-schedule").addEventListener("click", () => {
   const month = $("#schedule-month").value;
+  if (!month) { notify("Escolha o mês antes de gerar uma sugestão.", "warning"); return; }
   if (schedule.periods[month]?.locked) { notify("Reabra a escala antes de gerar.", "warning"); return; }
-  if (!confirm("Substituir as equipes deste mês pela sugestão automática?")) return;
-  await runScheduleAction($("#generate-schedule"), "Gerando sugestão…", "Sugestão de escala gerada.", () => saveAdmin(next => {
-    const counts = Object.fromEntries(next.members.map(member => [member.id, 0]));
-    const roles = [...VOCALS, ...INSTRUMENTS];
-    for (const date of scheduleDates(month)) {
-      const candidates = next.members.filter(member => (next.availability[member.id] || []).includes(date));
-      const selected = [];
-      const availableRoles = roles.filter(role => candidates.some(member => memberRoles(member).includes(role)));
-      availableRoles.sort((a, b) => candidates.filter(member => memberRoles(member).includes(a)).length -
-        candidates.filter(member => memberRoles(member).includes(b)).length);
-      for (const role of availableRoles) {
-        const eligible = candidates.filter(member => !selected.includes(member) && memberRoles(member).includes(role))
-          .sort((a, b) => rolePriority(a, role) - rolePriority(b, role) ||
-            counts[a.id] - counts[b.id] || a.name.localeCompare(b.name, "pt-BR"));
-        if (eligible.length) { selected.push(eligible[0]); counts[eligible[0].id]++; }
-      }
-      next.assignments[date] = selected.map(member => member.id);
+  pendingScheduleSuggestion = createScheduleSuggestion(month);
+  renderScheduleSuggestion(pendingScheduleSuggestion);
+  $("#schedule-suggestion-dialog").showModal();
+});
+$("#apply-schedule-suggestion").addEventListener("click", async event => {
+  const suggestion = pendingScheduleSuggestion;
+  if (!suggestion || !suggestion.assignmentCount) return;
+  const summary = `Sugestão aplicada: ${suggestion.assignedDateCount} de ${suggestion.dates.length} datas com equipe.`;
+  await runScheduleAction(event.currentTarget, "Aplicando sugestão…", summary, async () => {
+    const saved = await saveAdmin(next => {
+      for (const date of suggestion.dates) next.assignments[date] = suggestion.assignments[date];
+    });
+    if (saved) {
+      $("#schedule-suggestion-dialog").close();
+      pendingScheduleSuggestion = null;
+    } else {
+      $("#suggestion-save-error").textContent = $("#toast").textContent || "Não foi possível aplicar a sugestão.";
+      $("#suggestion-save-error").hidden = false;
     }
-  }));
-  function rolePriority(member, role) {
-    const order = INSTRUMENTS.includes(role) ? member.instruments : (member.vocals || (member.vocal ? [member.vocal] : []));
-    const index = Array.isArray(order) ? order.indexOf(role) : -1;
-    return index < 0 ? 999 : index;
-  }
+    return saved;
+  });
 });
 $("#copy-schedule").addEventListener("click", async () => {
   const members = new Map(schedule.members.map(member => [member.id, member]));

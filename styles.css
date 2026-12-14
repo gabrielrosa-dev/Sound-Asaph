@@ -286,3 +286,35 @@ button.is-loading:disabled { opacity: .8; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+.team-management { border-top: 3px solid var(--teal); }
+.team-management-heading { margin: 0 0 10px; align-items: center; }
+.team-management-heading .eyebrow { margin-bottom: 5px; }
+#team-management-status { margin: 0 0 8px; }
+.team-management-row { align-items: center; flex-wrap: wrap; }
+.team-person { display: grid; flex: 1 1 220px; gap: 4px; min-width: 0; }
+.team-person .hint { margin: 0; }
+.team-state { display: inline-flex; align-items: center; min-height: 28px; padding: 4px 10px; border-radius: 999px; font-size: .75rem; font-weight: 750; }
+.team-state-on { background: var(--teal-soft); color: var(--teal); }
+.team-state-pending { background: var(--warning-soft); color: var(--warning); }
+.team-state-off { background: var(--error-soft); color: var(--error); }
+.team-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.team-actions button { min-height: 38px; padding: 7px 10px; font-size: .82rem; }
+.suggestion-preview-list { display: grid; gap: 8px; max-height: min(42vh, 360px); overflow: auto; padding: 2px; }
+.suggestion-preview-row { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+.suggestion-preview-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.suggestion-preview-heading strong { text-transform: capitalize; }
+.suggestion-preview-row p { margin: 7px 0 0; font-size: .86rem; line-height: 1.5; }
+.suggestion-team { color: var(--teal); }
+.suggestion-empty { color: var(--muted); }
+#suggestion-summary { margin: 0; }
+#suggestion-guidance { margin: 0; line-height: 1.5; }
+#suggestion-overwrite-warning { margin: 0; }
+#apply-schedule-suggestion:disabled { background: var(--soft); color: var(--muted); box-shadow: none; }
+#repertoire-back-schedule { margin: 0 0 12px; }
+@media (max-width: 600px) {
+  .team-management-heading { align-items: flex-start; }
+  .team-management-heading button { width: 100%; }
+  .team-management-row { align-items: flex-start; }
+  .team-actions { width: 100%; }
+  .team-actions button { flex: 1 1 auto; }
+}
