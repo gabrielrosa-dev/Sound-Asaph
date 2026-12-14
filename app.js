@@ -79,12 +79,13 @@ function persist(key, value) {
   }
 }
 
-function notify(message) {
+function notify(message, type = "info") {
   const toast = $("#toast");
   toast.textContent = message;
+  toast.dataset.type = type;
   toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
+  if (type !== "loading") toastTimer = setTimeout(() => { toast.hidden = true; }, 5000);
 }
 
 function validProfile(value) {
@@ -187,49 +188,54 @@ $("#profile-form").addEventListener("submit", async event => {
   const switching = !validProfile(profile) || personalName(profile.name) !== personalName(name);
   personalReadId++;
   personalBusy = true;
-  try {
-    let account = await fetchPersonalAccount(name);
-    let next;
-    let renamed = false;
-    if (switching && validProfile(profile) && !account.profile) {
-      const source = await fetchPersonalAccount(profile.name);
-      next = {
-        ...source.profile,
-        name,
-        role: $("#profile-role").value,
-        instruments: [...instrumentPriority],
-        vocals: [...vocalPriority]
-      };
-      if (!validProfile(next)) throw new Error("Não foi possível validar o perfil atual para alterar o usuário de acesso.");
-      account = await renamePersonalProfile(profile.name, name, next, source.version, account);
-      next = account.profile;
-      renamed = true;
-    } else {
-      next = switching && account.profile ? account.profile : {
-        id: account.profile?.id || (switching ? crypto.randomUUID() : profile.id),
-        name, role: $("#profile-role").value, instruments: [...instrumentPriority], vocals: [...vocalPriority]
-      };
-    }
-    if (!validProfile(next)) throw new Error("Informe seu nome e pelo menos um instrumento ou vocal para criar o perfil.");
-    if (!renamed && (!switching || !account.profile)) {
-      account = await savePersonalProfile(name, next, switching, account.version);
-      next = account.profile;
-    }
-    persist(personalKey(name), account);
-    persist(KEYS.profile, next);
-    profile = next;
-    personal = account;
-    personalAvailable = true;
-    applyProfile();
-    $("#profile-dialog").close();
-    personalStatus(apiUrl ? "Repertório sincronizado por nome, sem senha. Qualquer pessoa com o mesmo nome pode acessá-lo." :
-      "Repertório pessoal somente neste aparelho. Configure o Apps Script para sincronizar. O nome não tem senha.");
-    if (!$("#repertoire-view").hidden) renderSetlist();
-    notify("Perfil salvo. O nome identifica seu repertório, sem proteção por senha.");
-  } catch (error) {
-    console.error("Não foi possível acessar o perfil.", error);
-    $("#profile-error").textContent = error.message;
-  } finally { personalBusy = false; }
+  await withButtonBusy(event.submitter || $("#profile-form button[type=submit]"), "Salvando perfil…", async () => {
+    try {
+      let account = await fetchPersonalAccount(name);
+      let next;
+      let renamed = false;
+      if (switching && validProfile(profile) && !account.profile) {
+        const source = await fetchPersonalAccount(profile.name);
+        next = {
+          ...source.profile,
+          name,
+          role: $("#profile-role").value,
+          instruments: [...instrumentPriority],
+          vocals: [...vocalPriority]
+        };
+        if (!validProfile(next)) throw new Error("Não foi possível validar o perfil atual para alterar o usuário de acesso.");
+        account = await renamePersonalProfile(profile.name, name, next, source.version, account);
+        next = account.profile;
+        renamed = true;
+      } else {
+        next = switching && account.profile ? account.profile : {
+          id: account.profile?.id || (switching ? crypto.randomUUID() : profile.id),
+          name, role: $("#profile-role").value, instruments: [...instrumentPriority], vocals: [...vocalPriority]
+        };
+      }
+      if (!validProfile(next)) throw new Error("Informe seu nome e pelo menos um instrumento ou vocal para criar o perfil.");
+      if (!renamed && (!switching || !account.profile)) {
+        account = await savePersonalProfile(name, next, switching, account.version);
+        next = account.profile;
+      }
+      persist(personalKey(name), account);
+      persist(KEYS.profile, next);
+      profile = next;
+      personal = account;
+      personalAvailable = true;
+      applyProfile();
+      $("#profile-dialog").close();
+      personalStatus(apiUrl ? "Repertório sincronizado por nome, sem senha. Qualquer pessoa com o mesmo nome pode acessá-lo." :
+        "Repertório pessoal somente neste aparelho. Configure o Apps Script para sincronizar. O nome não tem senha.");
+      if (!$("#repertoire-view").hidden) renderSetlist();
+      notify("Perfil salvo. O nome identifica seu repertório, sem proteção por senha.", "success");
+      return true;
+    } catch (error) {
+      console.error("Não foi possível acessar o perfil.", error);
+      $("#profile-error").textContent = error.message;
+      notify(`Não foi possível salvar o perfil: ${error.message}`, "error");
+      return false;
+    } finally { personalBusy = false; }
+  });
 });
 $("#profile-dialog").addEventListener("cancel", event => { if (!validProfile(profile)) event.preventDefault(); });
 $("#cancel-profile").addEventListener("click", () => $("#profile-dialog").close());
@@ -593,15 +599,18 @@ function isSunday(value) {
 $("#confirm-add-repertoire").addEventListener("click", async () => {
   const date = $("#add-date-repertoire").value;
   const session = $("#add-session").value;
-  if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
+  if (!isSunday(date)) { notify("Escolha uma data de domingo.", "warning"); return; }
   const entry = { id: currentId, transpose, capo: Number($("#capo").value) };
-  const saved = await updatePersonal("personalSet", { date, session, entry });
-  if (!saved) return;
-  $("#repertoire-date").value = date;
-  setRepertoireSession(session);
-  $("#add-to-repertoire").close();
-  renderCatalog();
-  notify("Música e ajustes salvos no repertório.");
+  await withButtonBusy($("#confirm-add-repertoire"), "Salvando no repertório…", async () => {
+    const saved = await updatePersonal("personalSet", { date, session, entry });
+    if (!saved) return false;
+    $("#repertoire-date").value = date;
+    setRepertoireSession(session);
+    $("#add-to-repertoire").close();
+    renderCatalog();
+    notify("Música e ajustes salvos no repertório.", "success");
+    return true;
+  });
 });
 $("#nav-repertoire").addEventListener("click", async () => {
   showPage("repertoire");
@@ -1060,7 +1069,12 @@ function periodOpen(month) {
   const period = schedule.periods[month];
   return !!period && !period.locked && period.start <= today() && today() <= period.end;
 }
-function scheduleStatus(message) { $("#schedule-status").textContent = message; }
+function scheduleStatus(message, type = "info") {
+  const status = $("#schedule-status");
+  status.textContent = message;
+  status.dataset.type = type;
+  status.classList.toggle("is-loading", type === "loading");
+}
 async function postSchedule(body) {
   const response = await fetch(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) });
   if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
@@ -1087,10 +1101,11 @@ async function postAdmin(body) {
 function cacheSchedule(value) { persist(KEYS.schedule, value); schedule = value; }
 async function loadSchedule() {
   if (!apiUrl) {
-    scheduleStatus("Modo local: esta escala existe apenas neste aparelho. Configure o Apps Script para compartilhar.");
+    scheduleStatus("Modo local: esta escala existe apenas neste aparelho. Configure o Apps Script para compartilhar.", "warning");
     renderSchedule();
     return;
   }
+  scheduleStatus("Carregando a escala compartilhada…", "loading");
   try {
     const response = await fetch(apiUrl, { cache: "no-store" });
     if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
@@ -1098,16 +1113,16 @@ async function loadSchedule() {
     if (result.error) throw new Error(result.error);
     scheduleSupportsRepertoires = Object.prototype.hasOwnProperty.call(result, "repertoires");
     cacheSchedule(normalizeSchedule(result));
-    scheduleStatus(scheduleSupportsRepertoires ? "Escala compartilhada atualizada. Alterações exigem conexão." : "Atualize e reimplante o Apps Script antes de salvar repertórios ou perfis com vários vocais.");
+    scheduleStatus(scheduleSupportsRepertoires ? "Escala compartilhada atualizada. Alterações exigem conexão." : "Atualize e reimplante o Apps Script antes de salvar repertórios ou perfis com vários vocais.", scheduleSupportsRepertoires ? "success" : "warning");
   } catch (error) {
     scheduleSupportsRepertoires = false;
     console.error("Falha ao carregar escala compartilhada.", error);
-    scheduleStatus(`Sem acesso à escala compartilhada: ${error.message}. Exibindo a última cópia local; alterações não serão enviadas offline.`);
+    scheduleStatus(`Sem acesso à escala compartilhada: ${error.message}. Exibindo a última cópia local; alterações não serão enviadas offline.`, "error");
   }
   renderSchedule();
 }
 async function updateSchedule(kind, data) {
-  if (scheduleBusy) { notify("Aguarde a operação anterior terminar."); return false; }
+  if (scheduleBusy) { notify("Aguarde a operação anterior terminar.", "warning"); return false; }
   scheduleBusy = true;
   try {
     let updated;
@@ -1143,12 +1158,13 @@ async function updateSchedule(kind, data) {
       updated.version++;
     }
     cacheSchedule(updated);
-    scheduleStatus(apiUrl ? "Escala compartilhada atualizada." : "Modo local: alterações ficam somente neste aparelho.");
+    scheduleStatus(apiUrl ? "Escala compartilhada atualizada." : "Modo local: alterações ficam somente neste aparelho.", "success");
     renderSchedule();
     return true;
   } catch (error) {
     console.error("Não foi possível salvar escala.", error);
-    notify(`Não foi possível salvar: ${error.message}`);
+    scheduleStatus(`Não foi possível salvar a alteração: ${error.message}`, "error");
+    notify(`Não foi possível salvar: ${error.message}`, "error");
     if (apiUrl) await loadSchedule();
     return false;
   } finally { scheduleBusy = false; }
@@ -1157,13 +1173,45 @@ async function registerMember() {
   const member = { id: profile.id, name: profile.name, instruments: profile.instruments, vocals: profile.vocals };
   const old = schedule.members.find(item => item.id === member.id);
   if (old && JSON.stringify({ id: old.id, name: old.name, instruments: old.instruments, vocals: old.vocals }) === JSON.stringify(member)) return true;
-  return updateSchedule("register", { member });
+  const registered = await updateSchedule("register", { member });
+  if (registered) notify("Seu perfil foi adicionado à equipe da escala.", apiUrl ? "success" : "warning");
+  return registered;
 }
 async function saveAdmin(mutator) {
   if (profile?.role !== "admin") return false;
   const next = structuredClone(schedule);
   mutator(next);
   return updateSchedule("save", { expectedVersion: schedule.version, schedule: next });
+}
+async function withButtonBusy(buttonElement, pendingText, action, restoreText) {
+  if (buttonElement.disabled) return false;
+  const originalText = buttonElement.textContent;
+  buttonElement.disabled = true;
+  buttonElement.classList.add("is-loading");
+  buttonElement.setAttribute("aria-busy", "true");
+  buttonElement.textContent = pendingText;
+  try {
+    return await action();
+  } finally {
+    buttonElement.disabled = false;
+    buttonElement.classList.remove("is-loading");
+    buttonElement.removeAttribute("aria-busy");
+    buttonElement.textContent = restoreText ? restoreText() : originalText;
+  }
+}
+async function runScheduleAction(buttonElement, pendingText, successText, action, restoreText) {
+  return withButtonBusy(buttonElement, pendingText, async () => {
+    notify(pendingText, "loading");
+    const saved = await action();
+    if (saved) {
+      const message = apiUrl ? `${successText} Sincronizado com a equipe.` : `${successText} Salvo apenas neste aparelho.`;
+      scheduleStatus(message, apiUrl ? "success" : "warning");
+      notify(message, apiUrl ? "success" : "warning");
+    } else if ($("#toast").dataset.type === "loading") {
+      notify("Não foi possível concluir esta ação. Confira sua permissão e tente novamente.", "error");
+    }
+    return saved;
+  }, restoreText);
 }
 function renderSchedule() {
   if (!validProfile(profile)) return;
@@ -1177,18 +1225,22 @@ function renderSchedule() {
   list.replaceChildren();
   for (const date of scheduleDates(month)) {
     const row = element("div", "schedule-day");
+    const specialDate = schedule.dates.includes(date);
+    if (specialDate) row.classList.add("is-special");
     const header = element("div", "schedule-day-header");
     const title = element("strong", "", dateLabel(date));
     header.append(title);
+    if (specialDate) header.append(element("span", "date-kind", "Data especial"));
     if (isSunday(date)) header.append(button("Repertório", "subtle", () => {
       $("#repertoire-date").value = date;
       showPage("repertoire");
       renderSetlist();
     }));
     if (schedule.dates.includes(date) && profile?.role === "admin") {
-      header.append(button("Remover data", "subtle", () => {
+      header.append(button("Remover data", "subtle", async event => {
         if (!confirm("Remover esta data especial e sua escala?")) return;
-        saveAdmin(next => { next.dates = next.dates.filter(item => item !== date); delete next.assignments[date]; });
+        await runScheduleAction(event.currentTarget, "Removendo data…", "Data especial removida.",
+          () => saveAdmin(next => { next.dates = next.dates.filter(item => item !== date); delete next.assignments[date]; }));
       }));
     }
     row.append(header);
@@ -1200,7 +1252,12 @@ function renderSchedule() {
       if (!member) continue;
       const chip = element("span", "member-chip", `${member.name} · ${memberRoles(member).join(", ") || "Membro"}`);
       if (profile?.role === "admin" && !period?.locked) {
-        chip.append(button("×", "", () => saveAdmin(next => { next.assignments[date] = assigned.filter(item => item !== id); })));
+        const removeAssignment = button("×", "", async event => {
+          await runScheduleAction(event.currentTarget, "Atualizando…", "Membro removido desta data.",
+            () => saveAdmin(next => { next.assignments[date] = assigned.filter(item => item !== id); }));
+        });
+        removeAssignment.setAttribute("aria-label", `Remover ${member.name} da escala de ${dateLabel(date)}`);
+        chip.append(removeAssignment);
       }
       team.append(chip);
     }
@@ -1210,8 +1267,12 @@ function renderSchedule() {
     input.type = "checkbox"; input.checked = (schedule.availability[profile.id] || []).includes(date);
     input.disabled = !periodOpen(month);
     input.addEventListener("change", async () => {
+      const selected = input.checked;
       input.disabled = true;
-      if (!(await registerMember()) || !(await updateSchedule("availability", { memberId: profile.id, date, available: input.checked }))) renderSchedule();
+      notify("Salvando disponibilidade…", "loading");
+      const updated = await registerMember() && await updateSchedule("availability", { memberId: profile.id, date, available: selected });
+      if (!updated) renderSchedule();
+      else notify("Disponibilidade atualizada.", apiUrl ? "success" : "warning");
     });
     availability.append(input, document.createTextNode(periodOpen(month) ? "Posso servir nesta data" : "Votação fechada"));
     row.append(availability);
@@ -1220,8 +1281,14 @@ function renderSchedule() {
       select.setAttribute("aria-label", `Adicionar membro em ${dateLabel(date)}`);
       select.append(new Option("Adicionar membro à escala...", ""));
       for (const member of schedule.members.filter(item => !assigned.includes(item.id))) select.append(new Option(`${member.name} (${memberRoles(member).join(", ")})`, member.id));
-      select.addEventListener("change", () => {
-        if (select.value) saveAdmin(next => { next.assignments[date] = [...assigned, select.value]; });
+      select.addEventListener("change", async () => {
+        if (!select.value) return;
+        const memberId = select.value;
+        select.disabled = true;
+        notify("Atualizando a equipe da data…", "loading");
+        const updated = await saveAdmin(next => { next.assignments[date] = [...assigned, memberId]; });
+        if (updated) notify("Membro adicionado à data.", apiUrl ? "success" : "warning");
+        else if ($("#toast").dataset.type === "loading") notify("Não foi possível atualizar a equipe.", "error");
       });
       row.append(select);
     }
@@ -1233,13 +1300,13 @@ function renderSchedule() {
   for (const member of schedule.members) {
     const row = element("div", "member-line");
     row.append(element("span", "", `${member.name} · ${memberRoles(member).join(", ") || "Sem função"}`));
-    if (profile?.role === "admin") row.append(button("Remover", "subtle", () => {
+    if (profile?.role === "admin") row.append(button("Remover", "subtle", async event => {
       if (!confirm(`Remover ${member.name} da escala?`)) return;
-      saveAdmin(next => {
+      await runScheduleAction(event.currentTarget, "Removendo membro…", "Membro removido da escala.", () => saveAdmin(next => {
         next.members = next.members.filter(item => item.id !== member.id);
         delete next.availability[member.id];
         Object.keys(next.assignments).forEach(date => { next.assignments[date] = next.assignments[date].filter(id => id !== member.id); });
-      });
+      }));
     }));
     memberList.append(row);
   }
@@ -1254,7 +1321,8 @@ function renderAdminUsers(message = "") {
     const roles = [...user.profile.instruments, ...user.profile.vocals].join(", ") || "Sem função";
     row.append(element("span", "", `${user.name} · ${roles} · ${user.active ? "Ativo" : "Inativo"}`));
     row.append(button("Editar", "subtle", () => openAdminUserEditor(user)));
-    row.append(button(user.active ? "Remover da equipe" : "Reativar", "subtle", () => setAdminUserActive(user, !user.active)));
+    row.append(button(user.active ? "Remover da equipe" : "Reativar", "subtle", event =>
+      setAdminUserActive(user, !user.active, event.currentTarget)));
     list.append(row);
   }
 }
@@ -1298,76 +1366,99 @@ $("#admin-user-form").addEventListener("submit", async event => {
     $("#admin-user-error").textContent = "Selecione ao menos um instrumento ou vocal.";
     return;
   }
-  try {
-    const result = await postAdmin({
-      action: "adminUpdateUser",
-      name: adminUserBeingEdited.name,
-      expectedVersion: adminUserBeingEdited.version,
-      profile: { ...adminUserBeingEdited.profile, name, role: $("#admin-user-role").value, instruments, vocals }
-    });
-    if (profile?.id === result.user.profile.id) {
-      profile = result.user.profile;
-      persist(KEYS.profile, profile);
-      applyProfile();
-      await loadPersonal();
+  await withButtonBusy(event.submitter || $("#admin-user-form button[type=submit]"), "Salvando cadastro…", async () => {
+    try {
+      const result = await postAdmin({
+        action: "adminUpdateUser",
+        name: adminUserBeingEdited.name,
+        expectedVersion: adminUserBeingEdited.version,
+        profile: { ...adminUserBeingEdited.profile, name, role: $("#admin-user-role").value, instruments, vocals }
+      });
+      if (profile?.id === result.user.profile.id) {
+        profile = result.user.profile;
+        persist(KEYS.profile, profile);
+        applyProfile();
+        await loadPersonal();
+      }
+      $("#admin-user-dialog").close();
+      adminUserBeingEdited = null;
+      notify(`Cadastro de ${result.user.name} atualizado.`, "success");
+      await loadSchedule();
+      await loadAdminUsers();
+      return true;
+    } catch (error) {
+      console.error("Não foi possível atualizar o cadastro.", error);
+      $("#admin-user-error").textContent = error.message;
+      notify(`Não foi possível atualizar o cadastro: ${error.message}`, "error");
+      return false;
     }
-    $("#admin-user-dialog").close();
-    adminUserBeingEdited = null;
-    notify(`Cadastro de ${result.user.name} atualizado.`);
-    await loadSchedule();
-    await loadAdminUsers();
-  } catch (error) {
-    console.error("Não foi possível atualizar o cadastro.", error);
-    $("#admin-user-error").textContent = error.message;
-  }
+  });
 });
-async function setAdminUserActive(user, active) {
+async function setAdminUserActive(user, active, buttonElement) {
   const message = active
     ? `Reativar ${user.name}? A pessoa poderá se cadastrar novamente na escala.`
     : `Remover ${user.name} da equipe? O membro, as disponibilidades e as alocações serão removidos da escala. O perfil e o repertório pessoal serão mantidos na planilha.`;
   if (!confirm(message)) return;
-  try {
-    const result = await postAdmin({ action: "adminSetUserActive", name: user.name, expectedVersion: user.version, active });
-    notify(active ? `Cadastro de ${result.user.name} reativado.` : `${result.user.name} removido da equipe.`);
-    await loadSchedule();
-    await loadAdminUsers();
-  } catch (error) {
-    console.error("Não foi possível alterar o status do cadastro.", error);
-    notify(`Não foi possível alterar o cadastro: ${error.message}`);
-  }
+  await withButtonBusy(buttonElement, active ? "Reativando…" : "Removendo…", async () => {
+    try {
+      const result = await postAdmin({ action: "adminSetUserActive", name: user.name, expectedVersion: user.version, active });
+      notify(active ? `Cadastro de ${result.user.name} reativado.` : `${result.user.name} removido da equipe.`, "success");
+      await loadSchedule();
+      await loadAdminUsers();
+      return true;
+    } catch (error) {
+      console.error("Não foi possível alterar o status do cadastro.", error);
+      notify(`Não foi possível alterar o cadastro: ${error.message}`, "error");
+      return false;
+    }
+  });
 }
 $("#nav-schedule").addEventListener("click", async () => {
   showPage("schedule");
   await loadSchedule();
   await registerMember();
 });
-$("#refresh-schedule").addEventListener("click", async () => { await loadSchedule(); await registerMember(); });
-$("#refresh-users").addEventListener("click", loadAdminUsers);
+$("#refresh-schedule").addEventListener("click", event => withButtonBusy(event.currentTarget, "Atualizando…", async () => {
+  await loadSchedule();
+  await registerMember();
+}));
+$("#refresh-users").addEventListener("click", event => withButtonBusy(event.currentTarget, "Carregando…", loadAdminUsers));
 $("#schedule-month").addEventListener("change", renderSchedule);
-$("#save-period").addEventListener("click", () => {
+$("#save-period").addEventListener("click", async () => {
   const month = $("#schedule-month").value;
   const start = $("#period-start").value;
   const end = $("#period-end").value;
-  if (!month || !start || !end || start > end) { notify("Informe um período de votação válido."); return; }
-  saveAdmin(next => { next.periods[month] = { start, end, locked: next.periods[month]?.locked || false }; });
+  if (!month || !start || !end || start > end) { notify("Informe um período de votação válido.", "warning"); return; }
+  await runScheduleAction($("#save-period"), "Salvando período…", "Período de votação salvo.",
+    () => saveAdmin(next => { next.periods[month] = { start, end, locked: next.periods[month]?.locked || false }; }));
 });
-$("#lock-schedule").addEventListener("click", () => {
+$("#lock-schedule").addEventListener("click", async () => {
   const month = $("#schedule-month").value;
-  if (!schedule.periods[month]) { notify("Defina o período antes de fixar a escala."); return; }
-  saveAdmin(next => { next.periods[month].locked = !next.periods[month].locked; });
+  if (!schedule.periods[month]) { notify("Defina o período antes de fixar a escala.", "warning"); return; }
+  const locking = !schedule.periods[month].locked;
+  await runScheduleAction($("#lock-schedule"), locking ? "Fixando escala…" : "Reabrindo escala…",
+    locking ? "Escala fixada." : "Escala reaberta.",
+    () => saveAdmin(next => { next.periods[month].locked = locking; }),
+    () => schedule.periods[month]?.locked ? "Reabrir escala" : "Fixar escala");
 });
-$("#add-date").addEventListener("click", () => {
+$("#add-date").addEventListener("click", async () => {
   const date = $("#special-date").value;
   const month = $("#schedule-month").value;
-  if (!date || !date.startsWith(month)) { notify("Escolha uma data do mês exibido."); return; }
-  if (schedule.periods[month]?.locked) { notify("Reabra a escala antes de alterar datas."); return; }
-  saveAdmin(next => { next.dates = [...new Set([...next.dates, date])].sort(); });
+  if (!date || !month || !date.startsWith(month)) { notify("Escolha uma data do mês exibido.", "warning"); return; }
+  if (schedule.dates.includes(date)) { notify("Essa data especial já está na lista.", "info"); return; }
+  if (schedule.periods[month]?.locked) { notify("Reabra a escala antes de alterar datas.", "warning"); return; }
+  await runScheduleAction($("#add-date"), "Adicionando data…", "Data especial adicionada.",
+    async () => {
+      const result = await saveAdmin(next => { next.dates = [...new Set([...next.dates, date])].sort(); });
+      if (result) $("#special-date").value = "";
+      return result;
+    });
 });
-$("#generate-schedule").addEventListener("click", () => {
+$("#generate-schedule").addEventListener("click", async () => {
   const month = $("#schedule-month").value;
-  if (schedule.periods[month]?.locked) { notify("Reabra a escala antes de gerar."); return; }
+  if (schedule.periods[month]?.locked) { notify("Reabra a escala antes de gerar.", "warning"); return; }
   if (!confirm("Substituir as equipes deste mês pela sugestão automática?")) return;
-  saveAdmin(next => {
+  await runScheduleAction($("#generate-schedule"), "Gerando sugestão…", "Sugestão de escala gerada.", () => saveAdmin(next => {
     const counts = Object.fromEntries(next.members.map(member => [member.id, 0]));
     const roles = [...VOCALS, ...INSTRUMENTS];
     for (const date of scheduleDates(month)) {
@@ -1384,7 +1475,7 @@ $("#generate-schedule").addEventListener("click", () => {
       }
       next.assignments[date] = selected.map(member => member.id);
     }
-  });
+  }));
   function rolePriority(member, role) {
     const order = INSTRUMENTS.includes(role) ? member.instruments : (member.vocals || (member.vocal ? [member.vocal] : []));
     const index = Array.isArray(order) ? order.indexOf(role) : -1;

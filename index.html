@@ -88,12 +88,13 @@
       <p id="schedule-status" class="notice" role="status"></p>
       <div class="schedule-head"><label>Mês <input id="schedule-month" type="month"></label><button id="copy-schedule" class="subtle" type="button">Copiar escala</button></div>
       <div id="schedule-admin" class="card admin-only">
-        <h2>Planejamento</h2>
+        <div class="card-heading"><div><p class="eyebrow">ORGANIZAÇÃO DO MÊS</p><h2>Planejamento da escala</h2></div></div>
         <div class="form-grid"><label>Votação abre<input id="period-start" type="date"></label><label>Votação fecha<input id="period-end" type="date"></label></div>
         <div class="button-row"><button id="save-period" class="subtle" type="button">Salvar período</button><button id="generate-schedule" class="subtle" type="button">Gerar sugestão</button><button id="lock-schedule" class="subtle" type="button">Fixar / reabrir</button></div>
-        <div class="inline-form"><label>Data especial<input id="special-date" type="date"></label><button id="add-date" class="subtle" type="button">Adicionar</button></div>
+        <div class="inline-form special-date-form"><label>Data especial<input id="special-date" type="date"></label><button id="add-date" class="primary" type="button">＋ Adicionar data</button></div>
+        <p class="field-help">Escolha uma data do mês selecionado. Depois de salvar, ela aparece na lista abaixo para receber disponibilidade e equipe.</p>
       </div>
-      <h2>Datas e disponibilidade</h2>
+      <div class="section-title schedule-list-heading"><div><p class="eyebrow">VISÃO DO MÊS</p><h2>Datas e disponibilidade</h2></div></div>
       <div id="schedule-dates" class="schedule-list"></div>
       <div class="card admin-only"><div class="section-title"><h2>Cadastros</h2><button id="refresh-users" class="subtle" type="button">Atualizar cadastros</button></div><p class="hint">Clique em Atualizar cadastros para carregar a lista. Edite perfis ou remova membros ativos; o perfil e o repertório pessoal são mantidos na planilha.</p><div id="admin-users-list"></div></div>
       <div class="card admin-only"><h2>Equipe</h2><p class="hint">Membros aparecem após cadastrarem seu perfil e sincronizarem a escala.</p><div id="members-list"></div></div>
@@ -106,7 +107,7 @@
     <button id="nav-repertoire" type="button"><span>♫</span>Repertório</button>
     <button id="nav-schedule" type="button"><span>▦</span>Escalas</button>
   </nav>
-  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
 
   <dialog id="profile-dialog">
     <form id="profile-form" class="dialog-body">
