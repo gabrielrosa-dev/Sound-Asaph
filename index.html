@@ -95,6 +95,7 @@
       </div>
       <h2>Datas e disponibilidade</h2>
       <div id="schedule-dates" class="schedule-list"></div>
+      <div class="card admin-only"><div class="section-title"><h2>Cadastros</h2><button id="refresh-users" class="subtle" type="button">Atualizar cadastros</button></div><p class="hint">Clique em Atualizar cadastros para carregar a lista. Edite perfis ou remova membros ativos; o perfil e o repertório pessoal são mantidos na planilha.</p><div id="admin-users-list"></div></div>
       <div class="card admin-only"><h2>Equipe</h2><p class="hint">Membros aparecem após cadastrarem seu perfil e sincronizarem a escala.</p><div id="members-list"></div></div>
     </section>
   </main>
@@ -125,6 +126,18 @@
       <p class="hint">O perfil de líder neste aparelho não é uma autenticação. Para proteger alterações compartilhadas, configure a senha no Apps Script.</p>
       <p id="profile-error" class="error" role="alert"></p>
       <div class="button-row"><button id="cancel-profile" class="subtle" type="button" hidden>Cancelar</button><button class="primary" type="submit">Salvar e entrar</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="admin-user-dialog">
+    <form id="admin-user-form" class="dialog-body">
+      <div class="dialog-heading"><div><p class="eyebrow">ADMINISTRAÇÃO DA EQUIPE</p><h2>Editar cadastro</h2></div><button class="icon-button" type="button" data-close="admin-user-dialog" aria-label="Fechar">✕</button></div>
+      <label>Nome de acesso<input id="admin-user-name" required maxlength="80" placeholder="Ana.Silva"></label>
+      <label>Perfil<select id="admin-user-role"><option value="member">Membro</option><option value="admin">Líder</option></select></label>
+      <fieldset><legend>Instrumentos</legend><div class="choices"><label><input type="checkbox" name="admin-instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="admin-instrument" value="Violão"> Violão</label><label><input type="checkbox" name="admin-instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="admin-instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="admin-instrument" value="Bateria"> Bateria</label></div></fieldset>
+      <fieldset><legend>Vocal</legend><div class="choices"><label><input type="checkbox" name="admin-vocal" value="Melodia"> Melodia</label><label><input type="checkbox" name="admin-vocal" value="Contralto"> Contralto</label><label><input type="checkbox" name="admin-vocal" value="Tenor"> Tenor</label></div></fieldset>
+      <p id="admin-user-error" class="error" role="alert"></p>
+      <div class="button-row"><button class="subtle" type="button" data-close="admin-user-dialog">Cancelar</button><button class="primary" type="submit">Salvar alterações</button></div>
     </form>
   </dialog>
 

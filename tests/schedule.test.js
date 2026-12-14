@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
 
-function service(initialFiles = {}) {
+function service(initialFiles = {}, initialSheetRows = []) {
   const contents = new Map();
   Object.entries(initialFiles).forEach(([name, value]) => contents.set(name, value));
   const folder = {
@@ -16,7 +16,7 @@ function service(initialFiles = {}) {
     }) }),
     createFile: (name, value) => { contents.set(name, value); }
   };
-  const sheetRows = [];
+  const sheetRows = initialSheetRows.map(row => [...row]);
   const sheet = {
     getLastRow: () => {
       for (let index = sheetRows.length - 1; index >= 0; index--) {
@@ -150,6 +150,58 @@ test("novos perfis exigem Nome.Sobrenome e contas antigas são migradas da cópi
   const valid = api.post({ action: "personalProfile", name: "Maria.D'Ávila",
     profile: { id: "nova", name: "Maria.D'Ávila", role: "member", instruments: ["Violão"], vocals: [] }, createOnly: true });
   assert.equal(valid.profile.name, "Maria.D'Ávila");
+});
+
+test("aba de cadastros antiga ganha coluna Ativo sem desativar usuários existentes", () => {
+  const headers = ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)", "ID do perfil", "Repertórios (JSON)"];
+  const rows = [headers, ["Ana.Silva", "Ana.Silva", 3, "member", '["Violão"]', "[]", "ana-1", "{}"]];
+  const api = service({}, rows);
+  assert.equal(api.getPersonal("Ana.Silva").active, true);
+  assert.equal(api.getUsersSheet()[0][8], "Ativo");
+  assert.equal(api.getUsersSheet()[1][8], true);
+});
+
+test("admin autentica edição e desativação, preservando o repertório pessoal", () => {
+  const api = service();
+  const profile = { id: "member-1", name: "Pessoa.Um", role: "member", instruments: ["Teclado"], vocals: [] };
+  api.post({ action: "personalProfile", name: profile.name, profile, createOnly: true });
+  api.post({ action: "personalSet", name: profile.name, date: "2026-12-13", session: "morning",
+    entry: { id: "musica", transpose: 1, capo: 2 } });
+  api.post({ action: "register", member: profile });
+  const initialSchedule = api.get();
+  initialSchedule.dates.push("2026-12-13");
+  initialSchedule.periods["2026-12"] = { start: "2026-12-01", end: "2026-12-31", locked: false };
+  initialSchedule.availability[profile.id] = ["2026-12-13"];
+  initialSchedule.assignments["2026-12-13"] = [profile.id];
+  api.post({ action: "save", password: "test-secret", expectedVersion: initialSchedule.version, schedule: initialSchedule });
+
+  assert.match(api.post({ action: "adminListUsers" }).error, /Senha/);
+  assert.match(api.post({ action: "adminListUsers", password: "wrong" }).error, /Senha/);
+  const listed = api.post({ action: "adminListUsers", password: "test-secret" });
+  assert.equal(listed.users.length, 1);
+  const updated = api.post({ action: "adminUpdateUser", password: "test-secret", name: profile.name,
+    expectedVersion: listed.users[0].version,
+    profile: { ...profile, name: "Maria.Silva", instruments: ["Baixo"] } });
+  assert.equal(updated.user.profile.name, "Maria.Silva");
+  assert.equal(api.get().members[0].name, "Maria.Silva");
+  assert.deepEqual(api.getPersonal("Maria.Silva").repertoires["2026-12-13"].morning,
+    [{ id: "musica", transpose: 1, capo: 2 }]);
+  assert.match(api.post({ action: "register", member: profile }).error, /alterado pelo líder/);
+
+  const deactivated = api.post({ action: "adminSetUserActive", password: "test-secret", name: "Maria.Silva",
+    expectedVersion: updated.user.version, active: false });
+  assert.equal(deactivated.user.active, false);
+  assert.equal(api.get().members.length, 0);
+  assert.deepEqual(api.get().availability, {});
+  assert.deepEqual(api.get().assignments["2026-12-13"], []);
+  assert.equal(api.getPersonal("Maria.Silva").active, false);
+  assert.equal(api.getPersonal("Maria.Silva").repertoires["2026-12-13"].morning.length, 1);
+  assert.match(api.post({ action: "register", member: { ...profile, name: "Maria.Silva" } }).error, /desativado/);
+
+  const reactivated = api.post({ action: "adminSetUserActive", password: "test-secret", name: "Maria.Silva",
+    expectedVersion: deactivated.user.version, active: true });
+  assert.equal(reactivated.user.active, true);
+  assert.equal(api.post({ action: "register", member: { ...profile, name: "Maria.Silva", instruments: ["Baixo"] } }).members.length, 1);
 });
 
 test("prioridades de instrumentos e vocais são preservadas e validadas", () => {

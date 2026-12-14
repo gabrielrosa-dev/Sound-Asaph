@@ -44,8 +44,9 @@ Sem configuração, a escala funciona apenas no navegador atual. Para compartilh
 1. No Google Drive, crie uma pasta para os dados da escala e copie o ID da pasta no endereço. A pasta precisa pertencer à conta que publicará o script. Use também a planilha Google Sheets que receberá os cadastros; a conta que publicar o script precisa ter acesso de edição a ela.
 2. Acesse [Google Apps Script](https://script.google.com/), crie um projeto e substitua o conteúdo de `Code.gs` pelo conteúdo de `apps-script/Code.gs` deste repositório.
 3. Em **Configurações do projeto → Propriedades do script**, crie `FOLDER_ID` com o ID da pasta, `SPREADSHEET_ID` com o ID da planilha e `ADMIN_PASSWORD` com uma senha forte, exclusiva e escolhida por você. Não coloque a senha no repositório ou em `config.js`.
-4. Escolha **Implantar → Nova implantação → App da Web**, execute como **você** e permita acesso a **Qualquer pessoa**. Autorize o acesso solicitado ao Drive e à planilha. Copie a URL terminada em `/exec`.
-5. Edite `config.js` no GitHub, colocando essa URL no campo `scheduleApiUrl`, por exemplo:
+4. No editor do Apps Script, selecione `authorizeDataAccess` no menu de funções, clique em **Executar** e autorize o acesso solicitado ao Drive e à planilha.
+5. Escolha **Implantar → Gerenciar implantações → Editar**, selecione **Nova versão** e implante como App da Web, executando como **você** e permitindo acesso a **Qualquer pessoa**. Copie a URL terminada em `/exec`.
+6. Edite `config.js` no GitHub, colocando essa URL no campo `scheduleApiUrl`, por exemplo:
 
    ```js
    window.SOUND_ASAPH_CONFIG = Object.freeze({
@@ -53,7 +54,7 @@ Sem configuração, a escala funciona apenas no navegador atual. Para compartilh
    });
    ```
 
-6. Salve a alteração, aguarde o Pages atualizar e abra **Escalas** com internet em cada aparelho. Após alterar o código do Apps Script, publique uma nova versão da implantação. A escala é guardada como `escala.json` na pasta configurada.
+7. Salve a alteração, aguarde o Pages atualizar e abra **Escalas** com internet em cada aparelho. A escala é guardada como `escala.json` na pasta configurada.
 
 O líder define o período de votação, adiciona datas especiais, gera uma sugestão com base nas funções, suas prioridades e disponibilidades, ajusta os membros por data e fixa ou reabre a escala. Domingos são mostrados automaticamente e oferecem acesso ao repertório da data. A sugestão considera funções menos disponíveis primeiro, depois a prioridade de cada candidato e o equilíbrio de participações **dentro do mês**; revise-a antes de fixar. O botão **Copiar escala** cria texto para compartilhar no WhatsApp.
 
@@ -61,11 +62,11 @@ Os repertórios de domingo e turno e os perfis são pessoais por nome e sincroni
 
 Os repertórios compartilhados anteriores permanecem no arquivo da escala e uma cópia local anterior é preservada. Dados pessoais criados no modo local antes de configurar o serviço também permanecem no aparelho. Em **Repertório**, selecione cada data e turno e use **Copiar músicas deste turno** para copiá-los para o repertório pessoal; músicas já presentes mantêm seus ajustes pessoais. A cópia não é automática. Faça cópias dos arquivos locais e do Drive antes de migrar.
 
-Os membros abrem **Escalas** para registrar seu perfil e marcam as datas durante o período aberto. Ao compartilhar, a escala é lida da nuvem e uma cópia recente permanece no aparelho para consulta offline. **Votos e alterações compartilhadas exigem internet** e não entram em uma fila offline. Se outro aparelho alterar a escala enquanto o líder edita, o serviço rejeita a gravação antiga; atualize e tente novamente.
+Os membros abrem **Escalas** para registrar seu perfil e marcam as datas durante o período aberto. O líder pode editar nome, perfil, instrumentos e vocais em **Cadastros**; a alteração também atualiza a escala. **Remover da equipe** desativa o cadastro, remove a pessoa, disponibilidades e alocações da escala, mas mantém perfil e repertório pessoal na planilha. O cadastro pode ser reativado pelo líder. Ao compartilhar, a escala é lida da nuvem e uma cópia recente permanece no aparelho para consulta offline. **Votos e alterações compartilhadas exigem internet** e não entram em uma fila offline. Se outro aparelho alterar a escala enquanto o líder edita, o serviço rejeita a gravação antiga; atualize e tente novamente.
 
 ### Segurança e privacidade
 
-- Selecionar “Líder” no navegador **não é autenticação**: qualquer pessoa com acesso ao aparelho pode selecionar esse perfil e editar dados locais. O serviço compartilhado exige a senha configurada no Apps Script para alterações administrativas; não existe senha de líder no código do site.
+- Selecionar “Líder” no navegador **não é autenticação**: qualquer pessoa pode escolher esse perfil. As ações administrativas compartilhadas, incluindo editar e desativar cadastros, exigem `ADMIN_PASSWORD` no Apps Script; a senha não é armazenada no site.
 - O acesso pessoal usa apenas o nome, **sem senha ou verificação de identidade**: qualquer pessoa que saiba ou adivinhe o nome pode consultar e modificar o perfil e o repertório, inclusive definir-se como líder. Quem conhecer a URL do serviço também pode chamar a API diretamente; a aba `Usuarios` não é privada em relação aos acessos feitos por essa API pública. Não use esta configuração para dados privados ou sensíveis.
 - O Apps Script publicado para “Qualquer pessoa” não autentica os membros. Quem conhecer a URL pode consultar nomes, funções e disponibilidade, cadastrar perfis e se passar por outro membro para votar. Não use esta configuração para dados sensíveis nem quando for necessária identificação confiável. Para proteção individual real, é preciso um serviço com autenticação própria.
 - Enquanto a adição de músicas estiver liberada para membros, qualquer pessoa que conhecer a URL do serviço poderá adicionar referências e ajustes aos repertórios, mesmo sem perfil ou senha. Revise as músicas antes do culto.

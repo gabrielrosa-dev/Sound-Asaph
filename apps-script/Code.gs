@@ -7,7 +7,8 @@
 var FILE_NAME = "escala.json";
 var PERSONAL_FILE_NAME = "repertorios-pessoais.json";
 var USERS_SHEET_NAME = "Usuarios";
-var USERS_SHEET_HEADERS = ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)", "ID do perfil", "Repertórios (JSON)"];
+var USERS_SHEET_HEADERS_V1 = ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)", "ID do perfil", "Repertórios (JSON)"];
+var USERS_SHEET_HEADERS = USERS_SHEET_HEADERS_V1.concat(["Ativo"]);
 var INSTRUMENTS = ["Teclado", "Violão", "Guitarra", "Baixo", "Bateria"];
 var VOCALS = ["Melodia", "Contralto", "Tenor"];
 
@@ -33,6 +34,11 @@ function doPost(event) {
     lock.waitLock(15000);
     if (!event || !event.postData || event.postData.contents.length > 1000000) throw new Error("Requisição inválida ou grande demais.");
     var body = JSON.parse(event.postData.contents);
+    if (["adminListUsers", "adminUpdateUser", "adminSetUserActive"].indexOf(body.action) >= 0) {
+      requireAdminPassword_(body.password);
+      if (body.action === "adminListUsers") return respond_({ users: listAdminUsers_() });
+      return respond_(manageAdminUser_(body));
+    }
     if (["personalSet", "personalRemove", "personalImportShared", "personalProfile"].indexOf(body.action) >= 0) {
       return respond_(updatePersonalRepertoire_(body));
     }
@@ -43,6 +49,13 @@ function doPost(event) {
       if (!validRegistrationName_(member.name) &&
           !(existingIndex >= 0 && personalName_(schedule.members[existingIndex].name) === personalName_(member.name))) {
         throw new Error("Use o formato Nome.Sobrenome para cadastrar seu nome.");
+      }
+      var registeredAccount = readPersonalAccounts_().find(function (account) {
+        return account.profile && account.profile.id === member.id;
+      });
+      if (registeredAccount && registeredAccount.active === false) throw new Error("Este cadastro foi desativado pelo líder.");
+      if (registeredAccount && personalName_(registeredAccount.profile.name) !== personalName_(member.name)) {
+        throw new Error("O nome deste perfil foi alterado pelo líder. Atualize o cadastro antes de entrar na escala.");
       }
       if (!member.instruments.length && !member.vocals.length) throw new Error("Escolha ao menos uma função.");
       var index = existingIndex;
@@ -95,6 +108,10 @@ function doPost(event) {
 
 function respond_(value) {
   return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);
+}
+function requireAdminPassword_(password) {
+  var expected = PropertiesService.getScriptProperties().getProperty("ADMIN_PASSWORD");
+  if (!expected || password !== expected) throw new Error("Senha de líder incorreta ou não configurada.");
 }
 function validDate_(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -205,7 +222,8 @@ function readPersonalAccounts_() {
           id: String(row[6]), name: String(row[1]), role: String(row[3]),
           instruments: JSON.parse(String(row[4] || "[]")),
           vocals: JSON.parse(String(row[5] || "[]"))
-        } : null
+        } : null,
+        active: row[8] !== false
       };
       if (!Number.isSafeInteger(account.version) || account.version < 0 ||
           !account.repertoires || typeof account.repertoires !== "object" || Array.isArray(account.repertoires)) {
@@ -221,7 +239,7 @@ function readPersonalAccount_(name) {
   if (!Number.isSafeInteger(account.version) || account.version < 0) throw new Error("Versão do repertório inválida.");
   if (!account.repertoires || typeof account.repertoires !== "object" || Array.isArray(account.repertoires)) throw new Error("Repertório pessoal inválido.");
   return { name: key, version: account.version, repertoires: sanitize_({ repertoires: account.repertoires }).repertoires,
-    profile: account.profile == null ? null : cleanPersonalProfile_(account.profile, key) };
+    profile: account.profile == null ? null : cleanPersonalProfile_(account.profile, key), active: account.active !== false };
 }
 function cleanPersonalProfile_(profile, key) {
   var member = cleanMember_(profile);
@@ -235,11 +253,11 @@ function updatePersonalRepertoire_(body) {
       ["morning", "evening"].indexOf(body.session) < 0)) throw new Error("Data ou turno inválido.");
   var accounts = readPersonalAccounts_();
   var index = accounts.findIndex(function (item) { return item.name === key; });
-  var account = index < 0 ? { name: key, version: 0, repertoires: {}, profile: null } : accounts[index];
+  var account = index < 0 ? { name: key, version: 0, repertoires: {}, profile: null, active: true } : accounts[index];
   if (!Number.isSafeInteger(account.version) || account.version < 0) throw new Error("Versão do repertório inválida.");
   if (!account.repertoires || typeof account.repertoires !== "object" || Array.isArray(account.repertoires)) throw new Error("Repertório pessoal inválido.");
   account = { name: key, version: account.version, repertoires: sanitize_({ repertoires: account.repertoires }).repertoires,
-    profile: account.profile == null ? null : cleanPersonalProfile_(account.profile, key) };
+    profile: account.profile == null ? null : cleanPersonalProfile_(account.profile, key), active: account.active !== false };
   if (body.action === "personalProfile") {
     if (!validRegistrationName_(body.name) &&
         !(account.profile && personalName_(account.profile.name) === key &&
@@ -293,7 +311,15 @@ function usersSheet_() {
     sheet.getRange(1, 1, 1, USERS_SHEET_HEADERS.length).setValues([USERS_SHEET_HEADERS]);
   } else {
     var headers = sheet.getRange(1, 1, 1, USERS_SHEET_HEADERS.length).getValues()[0];
-    if (USERS_SHEET_HEADERS.some(function (header, index) { return headers[index] !== header; })) {
+    var isV1 = headers[USERS_SHEET_HEADERS.length - 1] !== "Ativo" &&
+      USERS_SHEET_HEADERS_V1.every(function (header, index) { return headers[index] === header; });
+    if (isV1) {
+      sheet.getRange(1, USERS_SHEET_HEADERS.length, 1, 1).setValues([["Ativo"]]);
+      if (sheet.getLastRow() > 1) {
+        sheet.getRange(2, USERS_SHEET_HEADERS.length, sheet.getLastRow() - 1, 1)
+          .setValues(Array.from({ length: sheet.getLastRow() - 1 }, function () { return [true]; }));
+      }
+    } else if (USERS_SHEET_HEADERS.some(function (header, index) { return headers[index] !== header; })) {
       throw new Error("A primeira linha da aba Usuarios precisa conter os cabeçalhos do Sound-Asaph.");
     }
   }
@@ -306,13 +332,80 @@ function writePersonalAccounts_(accounts, sheet) {
     return [profile ? profile.name : account.name, profile ? profile.name : account.name, account.version,
       profile ? profile.role : "", JSON.stringify(profile ? profile.instruments : []),
       JSON.stringify(profile ? profile.vocals : []), profile ? profile.id : "",
-      JSON.stringify(account.repertoires || {})];
+      JSON.stringify(account.repertoires || {}), account.active !== false];
   });
   var previousLastRow = sheet.getLastRow();
   if (rows.length) sheet.getRange(2, 1, rows.length, USERS_SHEET_HEADERS.length).setValues(rows);
   if (previousLastRow > rows.length + 1) {
     sheet.getRange(rows.length + 2, 1, previousLastRow - rows.length - 1, USERS_SHEET_HEADERS.length).clearContent();
   }
+}
+function listAdminUsers_() {
+  return readPersonalAccounts_().filter(function (account) { return account.profile; })
+    .map(function (account) {
+      return { name: account.profile.name, version: account.version, profile: cleanPersonalProfile_(account.profile, account.name),
+        active: account.active !== false };
+    }).sort(function (a, b) { return a.name.localeCompare(b.name, "pt-BR"); });
+}
+function manageAdminUser_(body) {
+  var accounts = readPersonalAccounts_();
+  var key = personalName_(body.name);
+  var index = accounts.findIndex(function (account) { return account.name === key; });
+  if (index < 0 || !accounts[index].profile) throw new Error("Cadastro não encontrado.");
+  var account = accounts[index];
+  account.profile = cleanPersonalProfile_(account.profile, key);
+  if (body.expectedVersion !== account.version) throw new Error("O cadastro mudou em outro aparelho. Atualize e tente novamente.");
+  var schedule = readSchedule_();
+  if (body.action === "adminUpdateUser") {
+    if (!body.profile || !validRegistrationName_(body.profile.name)) throw new Error("Use o formato Nome.Sobrenome para cadastrar o nome.");
+    var newKey = personalName_(body.profile.name);
+    if (accounts.some(function (item, itemIndex) { return itemIndex !== index && item.name === newKey; })) {
+      throw new Error("Já existe um cadastro com esse nome.");
+    }
+    var profile = cleanPersonalProfile_({
+      id: account.profile.id,
+      name: body.profile.name,
+      role: body.profile.role,
+      instruments: body.profile.instruments,
+      vocals: body.profile.vocals
+    }, newKey);
+    var memberIndex = schedule.members.findIndex(function (member) { return member.id === profile.id; });
+    if (memberIndex >= 0) {
+      schedule.members[memberIndex] = cleanMember_({
+        id: profile.id, name: profile.name, instruments: profile.instruments, vocals: profile.vocals
+      });
+      schedule.version++;
+      writeSchedule_(schedule);
+    }
+    account.name = newKey;
+    account.profile = profile;
+  } else if (body.action === "adminSetUserActive") {
+    if (typeof body.active !== "boolean") throw new Error("Estado do cadastro inválido.");
+    if (!body.active) {
+      var wasMember = schedule.members.some(function (member) { return member.id === account.profile.id; });
+      schedule.members = schedule.members.filter(function (member) { return member.id !== account.profile.id; });
+      delete schedule.availability[account.profile.id];
+      Object.keys(schedule.assignments).forEach(function (date) {
+        schedule.assignments[date] = schedule.assignments[date].filter(function (id) { return id !== account.profile.id; });
+      });
+      if (wasMember) {
+        schedule.version++;
+        writeSchedule_(sanitize_(schedule));
+      }
+    }
+    account.active = body.active;
+  } else {
+    throw new Error("Ação administrativa inválida.");
+  }
+  account.version++;
+  accounts[index] = account;
+  writePersonalAccounts_(accounts);
+  return { user: { name: account.profile.name, version: account.version, profile: account.profile, active: account.active !== false } };
+}
+function authorizeDataAccess() {
+  usersSheet_();
+  findFile_();
+  return "Acesso ao Drive e à planilha autorizado.";
 }
 function findFile_(name) {
   var id = PropertiesService.getScriptProperties().getProperty("FOLDER_ID");

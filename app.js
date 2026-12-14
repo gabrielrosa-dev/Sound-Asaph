@@ -55,6 +55,8 @@ let timerTarget = null;
 let audioUrls = [];
 let schedulePassword = "";
 let scheduleBusy = false;
+let adminUsers = [];
+let adminUserBeingEdited = null;
 let scheduleSupportsRepertoires = !apiUrl;
 let toastTimer;
 
@@ -1028,6 +1030,22 @@ async function postSchedule(body) {
   if (result.error) throw new Error(result.error);
   return normalizeSchedule(result);
 }
+async function postAdmin(body) {
+  if (profile?.role !== "admin") throw new Error("Somente o perfil de líder pode administrar cadastros.");
+  if (!apiUrl) throw new Error("Configure o Apps Script para administrar cadastros compartilhados.");
+  schedulePassword ||= prompt("Senha de líder configurada no Apps Script:") || "";
+  if (!schedulePassword) throw new Error("Informe a senha de líder para administrar cadastros.");
+  const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ ...body, password: schedulePassword }) });
+  if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+  const result = await response.json();
+  if (result.error) {
+    if (/senha/i.test(result.error)) schedulePassword = "";
+    if (/ação inválida/i.test(result.error)) throw new Error("Atualize e reimplante o Apps Script para administrar cadastros.");
+    throw new Error(result.error);
+  }
+  return result;
+}
 function cacheSchedule(value) { persist(KEYS.schedule, value); schedule = value; }
 async function loadSchedule() {
   if (!apiUrl) {
@@ -1188,12 +1206,105 @@ function renderSchedule() {
     memberList.append(row);
   }
 }
+function renderAdminUsers(message = "") {
+  const list = $("#admin-users-list");
+  list.replaceChildren();
+  if (message) { list.append(element("p", "hint", message)); return; }
+  if (!adminUsers.length) { list.append(element("p", "hint", "Nenhum perfil cadastrado.")); return; }
+  for (const user of adminUsers) {
+    const row = element("div", "member-line");
+    const roles = [...user.profile.instruments, ...user.profile.vocals].join(", ") || "Sem função";
+    row.append(element("span", "", `${user.name} · ${roles} · ${user.active ? "Ativo" : "Inativo"}`));
+    row.append(button("Editar", "subtle", () => openAdminUserEditor(user)));
+    row.append(button(user.active ? "Remover da equipe" : "Reativar", "subtle", () => setAdminUserActive(user, !user.active)));
+    list.append(row);
+  }
+}
+async function loadAdminUsers() {
+  if (profile?.role !== "admin") return;
+  renderAdminUsers("Carregando cadastros...");
+  try {
+    const result = await postAdmin({ action: "adminListUsers" });
+    if (!Array.isArray(result.users) || result.users.some(user =>
+      !user || typeof user.name !== "string" || !Number.isSafeInteger(user.version) ||
+      typeof user.active !== "boolean" || !validProfile(user.profile))) {
+      throw new Error("Resposta inválida ao carregar os cadastros.");
+    }
+    adminUsers = result.users;
+    renderAdminUsers();
+  } catch (error) {
+    console.error("Não foi possível carregar os cadastros da equipe.", error);
+    renderAdminUsers(`Não foi possível carregar cadastros: ${error.message}`);
+  }
+}
+function openAdminUserEditor(user) {
+  adminUserBeingEdited = user;
+  $("#admin-user-name").value = user.profile.name;
+  $("#admin-user-role").value = user.profile.role;
+  $$("[name=admin-instrument]").forEach(input => { input.checked = user.profile.instruments.includes(input.value); });
+  $$("[name=admin-vocal]").forEach(input => { input.checked = user.profile.vocals.includes(input.value); });
+  $("#admin-user-error").textContent = "";
+  $("#admin-user-dialog").showModal();
+}
+$("#admin-user-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!adminUserBeingEdited) return;
+  const name = $("#admin-user-name").value.trim();
+  const instruments = $$("[name=admin-instrument]:checked").map(input => input.value);
+  const vocals = $$("[name=admin-vocal]:checked").map(input => input.value);
+  if (!validRegistrationName(name)) {
+    $("#admin-user-error").textContent = "Use o formato Nome.Sobrenome, por exemplo, Ana.Silva.";
+    return;
+  }
+  if (!instruments.length && !vocals.length) {
+    $("#admin-user-error").textContent = "Selecione ao menos um instrumento ou vocal.";
+    return;
+  }
+  try {
+    const result = await postAdmin({
+      action: "adminUpdateUser",
+      name: adminUserBeingEdited.name,
+      expectedVersion: adminUserBeingEdited.version,
+      profile: { ...adminUserBeingEdited.profile, name, role: $("#admin-user-role").value, instruments, vocals }
+    });
+    if (profile?.id === result.user.profile.id) {
+      profile = result.user.profile;
+      persist(KEYS.profile, profile);
+      applyProfile();
+      await loadPersonal();
+    }
+    $("#admin-user-dialog").close();
+    adminUserBeingEdited = null;
+    notify(`Cadastro de ${result.user.name} atualizado.`);
+    await loadSchedule();
+    await loadAdminUsers();
+  } catch (error) {
+    console.error("Não foi possível atualizar o cadastro.", error);
+    $("#admin-user-error").textContent = error.message;
+  }
+});
+async function setAdminUserActive(user, active) {
+  const message = active
+    ? `Reativar ${user.name}? A pessoa poderá se cadastrar novamente na escala.`
+    : `Remover ${user.name} da equipe? O membro, as disponibilidades e as alocações serão removidos da escala. O perfil e o repertório pessoal serão mantidos na planilha.`;
+  if (!confirm(message)) return;
+  try {
+    const result = await postAdmin({ action: "adminSetUserActive", name: user.name, expectedVersion: user.version, active });
+    notify(active ? `Cadastro de ${result.user.name} reativado.` : `${result.user.name} removido da equipe.`);
+    await loadSchedule();
+    await loadAdminUsers();
+  } catch (error) {
+    console.error("Não foi possível alterar o status do cadastro.", error);
+    notify(`Não foi possível alterar o cadastro: ${error.message}`);
+  }
+}
 $("#nav-schedule").addEventListener("click", async () => {
   showPage("schedule");
   await loadSchedule();
   await registerMember();
 });
 $("#refresh-schedule").addEventListener("click", async () => { await loadSchedule(); await registerMember(); });
+$("#refresh-users").addEventListener("click", loadAdminUsers);
 $("#schedule-month").addEventListener("change", renderSchedule);
 $("#save-period").addEventListener("click", () => {
   const month = $("#schedule-month").value;
