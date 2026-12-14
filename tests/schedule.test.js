@@ -161,6 +161,29 @@ test("aba de cadastros antiga ganha coluna Ativo sem desativar usuários existen
   assert.equal(api.getUsersSheet()[1][8], true);
 });
 
+test("mudar usuário de acesso renomeia o perfil sem perder repertório ou vínculo com a escala", () => {
+  const api = service();
+  const profile = { id: "ana-1", name: "Ana.Silva", role: "member", instruments: ["Teclado"], vocals: [] };
+  api.post({ action: "personalProfile", name: profile.name, profile, createOnly: true });
+  api.post({ action: "personalSet", name: profile.name, date: "2026-12-13", session: "morning",
+    entry: { id: "musica", transpose: 2, capo: 1 } });
+  api.post({ action: "register", member: profile });
+  const account = api.getPersonal(profile.name);
+  const renamed = api.post({ action: "personalRename", oldName: profile.name, name: "Ana.Teste",
+    expectedVersion: account.version, profile: { ...profile, name: "Ana.Teste", vocals: ["Melodia"] } });
+  assert.equal(renamed.profile.name, "Ana.Teste");
+  assert.equal(renamed.profile.id, profile.id);
+  assert.deepEqual(renamed.repertoires["2026-12-13"].morning, [{ id: "musica", transpose: 2, capo: 1 }]);
+  assert.equal(api.getPersonal(profile.name).profile, null);
+  assert.equal(api.get().members[0].name, "Ana.Teste");
+  assert.deepEqual(api.get().members[0].vocals, ["Melodia"]);
+
+  api.post({ action: "personalProfile", name: "Outra.Pessoa",
+    profile: { id: "outra-1", name: "Outra.Pessoa", role: "member", instruments: ["Violão"], vocals: [] }, createOnly: true });
+  assert.match(api.post({ action: "personalRename", oldName: "Ana.Teste", name: "Outra.Pessoa",
+    expectedVersion: renamed.version, profile: { ...renamed.profile, name: "Outra.Pessoa" } }).error, /Já existe/);
+});
+
 test("admin autentica edição e desativação, preservando o repertório pessoal", () => {
   const api = service();
   const profile = { id: "member-1", name: "Pessoa.Um", role: "member", instruments: ["Teclado"], vocals: [] };

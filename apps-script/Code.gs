@@ -39,6 +39,7 @@ function doPost(event) {
       if (body.action === "adminListUsers") return respond_({ users: listAdminUsers_() });
       return respond_(manageAdminUser_(body));
     }
+    if (body.action === "personalRename") return respond_(renamePersonalAccount_(body));
     if (["personalSet", "personalRemove", "personalImportShared", "personalProfile"].indexOf(body.action) >= 0) {
       return respond_(updatePersonalRepertoire_(body));
     }
@@ -346,6 +347,40 @@ function listAdminUsers_() {
       return { name: account.profile.name, version: account.version, profile: cleanPersonalProfile_(account.profile, account.name),
         active: account.active !== false };
     }).sort(function (a, b) { return a.name.localeCompare(b.name, "pt-BR"); });
+}
+function renamePersonalAccount_(body) {
+  var oldKey = personalName_(body.oldName);
+  var newKey = personalName_(body.name);
+  if (oldKey === newKey || !validRegistrationName_(body.name)) throw new Error("Informe um novo nome no formato Nome.Sobrenome.");
+  var accounts = readPersonalAccounts_();
+  var index = accounts.findIndex(function (account) { return account.name === oldKey; });
+  if (index < 0 || !accounts[index].profile) throw new Error("Perfil atual não encontrado.");
+  var account = accounts[index];
+  if (body.expectedVersion !== account.version) throw new Error("O perfil mudou em outro aparelho. Atualize e tente novamente.");
+  if (accounts.some(function (item) { return item.name === newKey; })) throw new Error("Já existe um cadastro ou repertório com esse nome.");
+  var currentProfile = cleanPersonalProfile_(account.profile, oldKey);
+  var profile = cleanPersonalProfile_({
+    id: currentProfile.id,
+    name: body.name,
+    role: body.profile && body.profile.role,
+    instruments: body.profile && body.profile.instruments,
+    vocals: body.profile && body.profile.vocals
+  }, newKey);
+  var schedule = readSchedule_();
+  var memberIndex = schedule.members.findIndex(function (member) { return member.id === profile.id; });
+  if (memberIndex >= 0) {
+    schedule.members[memberIndex] = cleanMember_({
+      id: profile.id, name: profile.name, instruments: profile.instruments, vocals: profile.vocals
+    });
+    schedule.version++;
+    writeSchedule_(schedule);
+  }
+  account.name = newKey;
+  account.profile = profile;
+  account.version++;
+  accounts[index] = account;
+  writePersonalAccounts_(accounts);
+  return account;
 }
 function manageAdminUser_(body) {
   var accounts = readPersonalAccounts_();

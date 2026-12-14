@@ -189,12 +189,29 @@ $("#profile-form").addEventListener("submit", async event => {
   personalBusy = true;
   try {
     let account = await fetchPersonalAccount(name);
-    let next = switching && account.profile ? account.profile : {
-      id: account.profile?.id || (switching ? crypto.randomUUID() : profile.id),
-      name, role: $("#profile-role").value, instruments: [...instrumentPriority], vocals: [...vocalPriority]
-    };
+    let next;
+    let renamed = false;
+    if (switching && validProfile(profile) && !account.profile) {
+      const source = await fetchPersonalAccount(profile.name);
+      next = {
+        ...source.profile,
+        name,
+        role: $("#profile-role").value,
+        instruments: [...instrumentPriority],
+        vocals: [...vocalPriority]
+      };
+      if (!validProfile(next)) throw new Error("Não foi possível validar o perfil atual para alterar o usuário de acesso.");
+      account = await renamePersonalProfile(profile.name, name, next, source.version, account);
+      next = account.profile;
+      renamed = true;
+    } else {
+      next = switching && account.profile ? account.profile : {
+        id: account.profile?.id || (switching ? crypto.randomUUID() : profile.id),
+        name, role: $("#profile-role").value, instruments: [...instrumentPriority], vocals: [...vocalPriority]
+      };
+    }
     if (!validProfile(next)) throw new Error("Informe seu nome e pelo menos um instrumento ou vocal para criar o perfil.");
-    if (!switching || !account.profile) {
+    if (!renamed && (!switching || !account.profile)) {
       account = await savePersonalProfile(name, next, switching, account.version);
       next = account.profile;
     }
@@ -898,6 +915,27 @@ async function savePersonalProfile(name, next, createOnly, expectedVersion) {
   const result = await response.json();
   if (result.error) throw new Error(result.error);
   if (!validPersonal(result, name) || !result.profile) throw new Error("Resposta inválida do serviço de perfis.");
+  return result;
+}
+async function renamePersonalProfile(oldName, name, next, expectedVersion, destination) {
+  if (!apiUrl) {
+    if (destination.profile || destination.version !== 0 || Object.keys(destination.repertoires).length) {
+      throw new Error("Já existe um cadastro ou repertório com esse nome.");
+    }
+    const source = await fetchPersonalAccount(oldName);
+    const renamed = { ...source, name: personalName(name), version: source.version + 1, profile: next };
+    persist(personalKey(name), renamed);
+    return renamed;
+  }
+  const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: "personalRename", oldName: personalName(oldName), name, profile: next, expectedVersion }) });
+  if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+  const result = await response.json();
+  if (result.error) {
+    if (/ação inválida/i.test(result.error)) throw new Error("Atualize e reimplante o Apps Script para permitir a troca do usuário de acesso.");
+    throw new Error(result.error);
+  }
+  if (!validPersonal(result, name) || !result.profile) throw new Error("Resposta inválida ao alterar o usuário de acesso.");
   return result;
 }
 async function loadPersonal() {
