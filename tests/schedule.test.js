@@ -6,8 +6,9 @@ const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
 
-function service() {
+function service(initialFiles = {}) {
   const contents = new Map();
+  Object.entries(initialFiles).forEach(([name, value]) => contents.set(name, value));
   const folder = {
     getFilesByName: name => ({ hasNext: () => contents.has(name), next: () => ({
       getBlob: () => ({ getDataAsString: () => contents.get(name) }),
@@ -15,11 +16,51 @@ function service() {
     }) }),
     createFile: (name, value) => { contents.set(name, value); }
   };
+  const sheetRows = [];
+  const sheet = {
+    getLastRow: () => {
+      for (let index = sheetRows.length - 1; index >= 0; index--) {
+        if (sheetRows[index] && sheetRows[index].some(value => value !== "" && value !== undefined)) return index + 1;
+      }
+      return 0;
+    },
+    getRange: (row, column, rowCount, columnCount) => ({
+      getValues: () => Array.from({ length: rowCount }, (_, rowOffset) =>
+        Array.from({ length: columnCount }, (_, columnOffset) =>
+          sheetRows[row + rowOffset - 1]?.[column + columnOffset - 1] ?? "")),
+      setValues: values => values.forEach((valuesRow, rowOffset) => {
+        const target = sheetRows[row + rowOffset - 1] || [];
+        valuesRow.forEach((value, columnOffset) => { target[column + columnOffset - 1] = value; });
+        sheetRows[row + rowOffset - 1] = target;
+      }),
+      clearContent: () => {
+        for (let rowOffset = 0; rowOffset < rowCount; rowOffset++) {
+          for (let columnOffset = 0; columnOffset < columnCount; columnOffset++) {
+            if (sheetRows[row + rowOffset - 1]) sheetRows[row + rowOffset - 1][column + columnOffset - 1] = "";
+          }
+        }
+      }
+    })
+  };
+  const sheets = new Map();
+  const spreadsheet = {
+    getSheetByName: name => sheets.get(name) || null,
+    insertSheet: name => { sheets.set(name, sheet); return sheet; }
+  };
+  const properties = new Map([
+    ["FOLDER_ID", "folder"],
+    ["SPREADSHEET_ID", "spreadsheet"],
+    ["ADMIN_PASSWORD", "test-secret"]
+  ]);
   const lock = { waitLock() {}, hasLock: () => true, releaseLock() {} };
   const context = {
     LockService: { getScriptLock: () => lock },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: key => ({ FOLDER_ID: "folder", ADMIN_PASSWORD: "test-secret" })[key] }) },
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: key => properties.get(key) || null,
+      setProperty: (key, value) => properties.set(key, value)
+    }) },
     DriveApp: { getFolderById: () => folder },
+    SpreadsheetApp: { openById: () => spreadsheet },
     Utilities: { formatDate: () => "2026-12-01" },
     ContentService: { MimeType: { JSON: "json" }, createTextOutput: value => ({ setMimeType: () => value }) },
     MimeType: { PLAIN_TEXT: "text" }
@@ -28,7 +69,9 @@ function service() {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "apps-script", "Code.gs"), "utf8"), context);
   const post = body => JSON.parse(context.doPost({ postData: { contents: JSON.stringify(body) } }));
   return { post, get: () => JSON.parse(context.doGet()),
-    getPersonal: name => JSON.parse(context.doGet({ parameter: { action: "personalRepertoire", name } })) };
+    getPersonal: name => JSON.parse(context.doGet({ parameter: { action: "personalRepertoire", name } })),
+    getUsersSheet: () => sheetRows.map(row => [...row]),
+    getLegacy: name => contents.get(name) };
 }
 
 test("repertórios pessoais sincronizam por nome sem alterar repertórios de outros usuários", () => {
@@ -68,33 +111,56 @@ test("cópia de repertório compartilhado anterior não sobrescreve ajustes pess
 
 test("perfil pessoal é recuperado pelo nome e não sobrescreve criação concorrente", () => {
   const api = service();
-  const profile = { id: "pessoa-1", name: "Pessoa", role: "member", instruments: ["Teclado"], vocals: [] };
-  const first = api.post({ action: "personalProfile", name: "Pessoa", profile, createOnly: true });
-  assert.deepEqual(api.getPersonal("pessoa").profile, profile);
-  const concurrent = api.post({ action: "personalProfile", name: "Pessoa", createOnly: true,
+  const profile = { id: "pessoa-1", name: "Pessoa.Um", role: "member", instruments: ["Teclado"], vocals: [] };
+  const first = api.post({ action: "personalProfile", name: "Pessoa.Um", profile, createOnly: true });
+  assert.deepEqual(api.getPersonal("pessoa.um").profile, profile);
+  assert.equal(api.getUsersSheet()[1][0], "Pessoa.Um");
+  assert.equal(api.getUsersSheet()[1][3], "member");
+  const concurrent = api.post({ action: "personalProfile", name: "Pessoa.Um", createOnly: true,
     profile: { ...profile, id: "pessoa-2" } });
   assert.equal(concurrent.profile.id, "pessoa-1");
   assert.equal(concurrent.version, first.version);
-  api.post({ action: "personalSet", name: "Pessoa", date: "2026-12-13", session: "morning",
+  api.post({ action: "personalSet", name: "Pessoa.Um", date: "2026-12-13", session: "morning",
     entry: { id: "musica", transpose: 0, capo: 0 } });
-  assert.match(api.post({ action: "personalProfile", name: "Pessoa", profile, expectedVersion: first.version }).error, /mudou/);
-  const current = api.getPersonal("Pessoa");
-  const updated = api.post({ action: "personalProfile", name: "Pessoa", expectedVersion: current.version,
+  assert.match(api.post({ action: "personalProfile", name: "Pessoa.Um", profile, expectedVersion: first.version }).error, /mudou/);
+  const current = api.getPersonal("Pessoa.Um");
+  const updated = api.post({ action: "personalProfile", name: "Pessoa.Um", expectedVersion: current.version,
     profile: { ...profile, instruments: ["Baixo"] } });
   assert.deepEqual(updated.profile.instruments, ["Baixo"]);
   assert.equal(updated.repertoires["2026-12-13"].morning.length, 1);
-  assert.match(api.post({ action: "personalProfile", name: "Pessoa", expectedVersion: updated.version,
-    profile: { ...profile, name: "Outra" } }).error, /inválido/);
+  assert.match(api.post({ action: "personalProfile", name: "Pessoa.Um", expectedVersion: updated.version,
+    profile: { ...profile, name: "Outra.Pessoa" } }).error, /inválido/);
+  assert.equal(api.getLegacy("repertorios-pessoais.json"), undefined);
+});
+
+test("novos perfis exigem Nome.Sobrenome e contas antigas são migradas da cópia JSON", () => {
+  const legacy = [{
+    name: "pessoa antiga",
+    version: 1,
+    repertoires: {},
+    profile: { id: "legacy", name: "Pessoa Antiga", role: "member", instruments: ["Teclado"], vocals: [] }
+  }];
+  const api = service({ "repertorios-pessoais.json": JSON.stringify(legacy) });
+  assert.deepEqual(api.getPersonal("Pessoa Antiga").profile, legacy[0].profile);
+  assert.equal(api.getUsersSheet()[1][0], "Pessoa Antiga");
+  assert.equal(api.getLegacy("repertorios-pessoais.json"), JSON.stringify(legacy));
+  const invalid = api.post({ action: "personalProfile", name: "Pessoa Nova",
+    profile: { id: "legacy-new", name: "Pessoa Nova", role: "member", instruments: ["Teclado"], vocals: [] }, createOnly: true });
+  assert.match(invalid.error, /Nome\.Sobrenome/);
+  const valid = api.post({ action: "personalProfile", name: "Maria.D'Ávila",
+    profile: { id: "nova", name: "Maria.D'Ávila", role: "member", instruments: ["Violão"], vocals: [] }, createOnly: true });
+  assert.equal(valid.profile.name, "Maria.D'Ávila");
 });
 
 test("prioridades de instrumentos e vocais são preservadas e validadas", () => {
   const api = service();
-  const invalid = api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: [], vocals: ["Inválido"] } });
+  assert.match(api.post({ action: "register", member: { id: "bad-name", name: "Pessoa", instruments: ["Teclado"], vocals: [] } }).error, /Nome\.Sobrenome/);
+  const invalid = api.post({ action: "register", member: { id: "one", name: "Pessoa.Um", instruments: [], vocals: ["Inválido"] } });
   assert.match(invalid.error, /Funções inválidas/);
-  const valid = api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: ["Baixo", "Teclado"], vocals: ["Tenor", "Melodia"] } });
+  const valid = api.post({ action: "register", member: { id: "one", name: "Pessoa.Um", instruments: ["Baixo", "Teclado"], vocals: ["Tenor", "Melodia"] } });
   assert.deepEqual(valid.members[0].vocals, ["Tenor", "Melodia"]);
   assert.deepEqual(valid.members[0].instruments, ["Baixo", "Teclado"]);
-  assert.match(api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: [], vocal: "Melodia" } }).error, /Atualize/);
+  assert.match(api.post({ action: "register", member: { id: "one", name: "Pessoa.Um", instruments: [], vocal: "Melodia" } }).error, /Atualize/);
   assert.deepEqual(api.get().members[0].vocals, ["Tenor", "Melodia"]);
 });
 
@@ -117,7 +183,7 @@ test("repertórios são salvos por domingo e turno e preservados em clientes ant
 
 test("membros adicionam músicas sem senha, sem sobrescrever outras entradas ou a escala", () => {
   const api = service();
-  const initial = api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: ["Baixo"], vocal: "" } });
+  const initial = api.post({ action: "register", member: { id: "one", name: "Pessoa.Um", instruments: ["Baixo"], vocal: "" } });
   const entry = { id: "musica", transpose: 2, capo: 3 };
   const added = api.post({ action: "addRepertoire", date: "2026-12-06", session: "morning", entry });
   assert.equal(added.version, initial.version + 1);
@@ -133,9 +199,9 @@ test("membros adicionam músicas sem senha, sem sobrescrever outras entradas ou 
 
 test("senha e versão evitam sobrescrever alterações concorrentes", () => {
   const api = service();
-  const initial = api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: ["Baixo"], vocal: "" } });
+  const initial = api.post({ action: "register", member: { id: "one", name: "Pessoa.Um", instruments: ["Baixo"], vocal: "" } });
   assert.match(api.post({ action: "save", password: "wrong", expectedVersion: initial.version, schedule: initial }).error, /Senha/);
-  const changed = api.post({ action: "register", member: { id: "two", name: "Outra", instruments: [], vocal: "Tenor" } });
+  const changed = api.post({ action: "register", member: { id: "two", name: "Outra.Pessoa", instruments: [], vocal: "Tenor" } });
   assert.match(api.post({ action: "save", password: "test-secret", expectedVersion: initial.version, schedule: initial }).error, /mudou/);
   assert.equal(api.get().members.length, 2);
   changed.version = 0;
@@ -145,7 +211,7 @@ test("senha e versão evitam sobrescrever alterações concorrentes", () => {
 
 test("votação só altera datas válidas durante o período aberto", () => {
   const api = service();
-  const initial = api.post({ action: "register", member: { id: "one", name: "Pessoa", instruments: [], vocal: "Tenor" } });
+  const initial = api.post({ action: "register", member: { id: "one", name: "Pessoa.Um", instruments: [], vocal: "Tenor" } });
   initial.periods["2026-12"] = { start: "2026-12-01", end: "2026-12-05", locked: false };
   initial.dates.push("2026-12-03");
   api.post({ action: "save", password: "test-secret", expectedVersion: initial.version, schedule: initial });

@@ -1,17 +1,26 @@
 /**
  * Escalas compartilhadas do Sound-Asaph.
- * Configure FOLDER_ID e ADMIN_PASSWORD nas propriedades do projeto e publique
- * como aplicativo da Web, executando como você e com acesso para qualquer pessoa.
+ * Configure FOLDER_ID, SPREADSHEET_ID e ADMIN_PASSWORD nas propriedades do
+ * projeto e publique como aplicativo da Web, executando como você e com acesso
+ * para qualquer pessoa.
  */
 var FILE_NAME = "escala.json";
 var PERSONAL_FILE_NAME = "repertorios-pessoais.json";
+var USERS_SHEET_NAME = "Usuarios";
+var USERS_SHEET_HEADERS = ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)", "ID do perfil", "Repertórios (JSON)"];
 var INSTRUMENTS = ["Teclado", "Violão", "Guitarra", "Baixo", "Bateria"];
 var VOCALS = ["Melodia", "Contralto", "Tenor"];
 
 function doGet(event) {
   try {
     if (event && event.parameter && event.parameter.action === "personalRepertoire") {
-      return respond_(readPersonalAccount_(event.parameter.name));
+      var lock = LockService.getScriptLock();
+      try {
+        lock.waitLock(15000);
+        return respond_(readPersonalAccount_(event.parameter.name));
+      } finally {
+        if (lock.hasLock()) lock.releaseLock();
+      }
     }
     return respond_(readSchedule_());
   }
@@ -30,8 +39,13 @@ function doPost(event) {
     var schedule = readSchedule_();
     if (body.action === "register") {
       var member = cleanMember_(body.member);
+      var existingIndex = schedule.members.findIndex(function (item) { return item.id === member.id; });
+      if (!validRegistrationName_(member.name) &&
+          !(existingIndex >= 0 && personalName_(schedule.members[existingIndex].name) === personalName_(member.name))) {
+        throw new Error("Use o formato Nome.Sobrenome para cadastrar seu nome.");
+      }
       if (!member.instruments.length && !member.vocals.length) throw new Error("Escolha ao menos uma função.");
-      var index = schedule.members.findIndex(function (item) { return item.id === member.id; });
+      var index = existingIndex;
       if (index >= 0 && !Array.isArray(body.member.vocals) && schedule.members[index].vocals.length > 1) throw new Error("Atualize o aplicativo antes de alterar este perfil.");
       if (index >= 0) schedule.members[index] = member;
       else {
@@ -161,12 +175,44 @@ function personalName_(name) {
   if (!value || value.length > 80 || /[\u0000-\u001f\u007f]/.test(value)) throw new Error("Nome de acesso inválido.");
   return value;
 }
+function validRegistrationName_(name) {
+  if (typeof name !== "string") return false;
+  var value = name.normalize("NFC").trim().replace(/\s+/g, " ");
+  return value.length <= 80 && /^[\p{L}\p{M}]+(?:[ '-][\p{L}\p{M}]+)*\.[\p{L}\p{M}]+(?:[ '-][\p{L}\p{M}]+)*$/u.test(value);
+}
 function readPersonalAccounts_() {
-  var found = findFile_(PERSONAL_FILE_NAME);
-  if (!found.file) return [];
-  var accounts = JSON.parse(found.file.getBlob().getDataAsString("UTF-8"));
-  if (!Array.isArray(accounts)) throw new Error("Arquivo de repertórios pessoais inválido.");
-  return accounts;
+  var sheet = usersSheet_();
+  var properties = PropertiesService.getScriptProperties();
+  if (sheet.getLastRow() < 2 && properties.getProperty("PERSONAL_ACCOUNTS_MIGRATED") !== "true") {
+    var legacy = findFile_(PERSONAL_FILE_NAME).file;
+    if (legacy) {
+      var oldAccounts = JSON.parse(legacy.getBlob().getDataAsString("UTF-8"));
+      if (!Array.isArray(oldAccounts)) throw new Error("Arquivo de repertórios pessoais inválido.");
+      if (oldAccounts.length) writePersonalAccounts_(oldAccounts, sheet);
+    }
+    properties.setProperty("PERSONAL_ACCOUNTS_MIGRATED", "true");
+  }
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  return sheet.getRange(2, 1, lastRow - 1, USERS_SHEET_HEADERS.length).getValues()
+    .filter(function (row) { return row[0] !== ""; })
+    .map(function (row) {
+      var account = {
+        name: personalName_(String(row[0])),
+        version: Number(row[2]),
+        repertoires: JSON.parse(String(row[7] || "{}")),
+        profile: row[6] ? {
+          id: String(row[6]), name: String(row[1]), role: String(row[3]),
+          instruments: JSON.parse(String(row[4] || "[]")),
+          vocals: JSON.parse(String(row[5] || "[]"))
+        } : null
+      };
+      if (!Number.isSafeInteger(account.version) || account.version < 0 ||
+          !account.repertoires || typeof account.repertoires !== "object" || Array.isArray(account.repertoires)) {
+        throw new Error("Cadastro inválido na planilha de usuários.");
+      }
+      return account;
+    });
 }
 function readPersonalAccount_(name) {
   var key = personalName_(name);
@@ -195,6 +241,11 @@ function updatePersonalRepertoire_(body) {
   account = { name: key, version: account.version, repertoires: sanitize_({ repertoires: account.repertoires }).repertoires,
     profile: account.profile == null ? null : cleanPersonalProfile_(account.profile, key) };
   if (body.action === "personalProfile") {
+    if (!validRegistrationName_(body.name) &&
+        !(account.profile && personalName_(account.profile.name) === key &&
+          personalName_(body.profile && body.profile.name) === key)) {
+      throw new Error("Use o formato Nome.Sobrenome para cadastrar seu nome.");
+    }
     if (body.createOnly && account.profile) return account;
     if (!body.createOnly && body.expectedVersion !== account.version) throw new Error("O perfil mudou em outro aparelho. Atualize e tente novamente.");
     account.profile = cleanPersonalProfile_(body.profile, key);
@@ -229,11 +280,39 @@ function updatePersonalRepertoire_(body) {
     if (accounts.length >= 1000) throw new Error("Limite de repertórios pessoais atingido.");
     accounts.push(account);
   } else accounts[index] = account;
-  var found = findFile_(PERSONAL_FILE_NAME);
-  var content = JSON.stringify(accounts, null, 2);
-  if (found.file) found.file.setContent(content);
-  else found.folder.createFile(PERSONAL_FILE_NAME, content, MimeType.PLAIN_TEXT);
+  writePersonalAccounts_(accounts);
   return account;
+}
+function usersSheet_() {
+  var id = PropertiesService.getScriptProperties().getProperty("SPREADSHEET_ID");
+  if (!id) throw new Error("Configure SPREADSHEET_ID nas propriedades do script.");
+  var spreadsheet = SpreadsheetApp.openById(id);
+  var sheet = spreadsheet.getSheetByName(USERS_SHEET_NAME);
+  if (!sheet) sheet = spreadsheet.insertSheet(USERS_SHEET_NAME);
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, USERS_SHEET_HEADERS.length).setValues([USERS_SHEET_HEADERS]);
+  } else {
+    var headers = sheet.getRange(1, 1, 1, USERS_SHEET_HEADERS.length).getValues()[0];
+    if (USERS_SHEET_HEADERS.some(function (header, index) { return headers[index] !== header; })) {
+      throw new Error("A primeira linha da aba Usuarios precisa conter os cabeçalhos do Sound-Asaph.");
+    }
+  }
+  return sheet;
+}
+function writePersonalAccounts_(accounts, sheet) {
+  sheet = sheet || usersSheet_();
+  var rows = accounts.map(function (account) {
+    var profile = account.profile;
+    return [profile ? profile.name : account.name, profile ? profile.name : account.name, account.version,
+      profile ? profile.role : "", JSON.stringify(profile ? profile.instruments : []),
+      JSON.stringify(profile ? profile.vocals : []), profile ? profile.id : "",
+      JSON.stringify(account.repertoires || {})];
+  });
+  var previousLastRow = sheet.getLastRow();
+  if (rows.length) sheet.getRange(2, 1, rows.length, USERS_SHEET_HEADERS.length).setValues(rows);
+  if (previousLastRow > rows.length + 1) {
+    sheet.getRange(rows.length + 2, 1, previousLastRow - rows.length - 1, USERS_SHEET_HEADERS.length).clearContent();
+  }
 }
 function findFile_(name) {
   var id = PropertiesService.getScriptProperties().getProperty("FOLDER_ID");

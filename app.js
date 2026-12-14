@@ -94,6 +94,11 @@ function validProfile(value) {
     (value.instruments.length > 0 || value.vocals.length > 0);
 }
 
+function validRegistrationName(name) {
+  const value = typeof name === "string" ? name.normalize("NFC").trim().replace(/\s+/g, " ") : "";
+  return value.length <= 80 && /^[\p{L}\p{M}]+(?:[ '-][\p{L}\p{M}]+)*\.[\p{L}\p{M}]+(?:[ '-][\p{L}\p{M}]+)*$/u.test(value);
+}
+
 if (profile && !Array.isArray(profile.vocals) && (profile.vocal === "" || VOCALS.includes(profile.vocal))) {
   profile = { ...profile, vocals: profile.vocal ? [profile.vocal] : [] };
 }
@@ -172,8 +177,9 @@ $("#profile-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (personalBusy) { $("#profile-error").textContent = "Aguarde a operação do repertório terminar."; return; }
   const name = $("#profile-name").value.trim();
-  if (!name || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) {
-    $("#profile-error").textContent = "Informe um nome de acesso válido.";
+  const sameExistingName = validProfile(profile) && personalName(profile.name) === personalName(name);
+  if ((!validRegistrationName(name) && !sameExistingName) || /[\u0000-\u001f\u007f]/.test(name)) {
+    $("#profile-error").textContent = "Use o formato Nome.Sobrenome, por exemplo, Ana.Silva.";
     return;
   }
   const switching = !validProfile(profile) || personalName(profile.name) !== personalName(name);
