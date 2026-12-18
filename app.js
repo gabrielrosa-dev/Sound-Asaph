@@ -60,6 +60,8 @@ let scheduleBusy = false;
 let leaderUnlocked = !!(profile?.role === "admin" && readStored(leaderTokenKey(profile.id), ""));
 let adminUsers = [];
 let adminUsersLoaded = false;
+let adminUsersLoading = null;
+let showInactiveUsers = false;
 let adminUsersMessage = "Atualize os cadastros para ver todos os perfis.";
 let adminUserBeingEdited = null;
 let pendingScheduleSuggestion = null;
@@ -1071,6 +1073,9 @@ async function loadPersonal() {
     personal = result;
     personalAvailable = true;
     personalStatus("Repertório sincronizado por nome. Os dados podem ser consultados por outras pessoas.");
+    if (!$("#schedule-view").hidden && isManager() && !adminUsersLoaded) {
+      loadAdminUsers().catch(error => console.error("Falha ao carregar cadastros da equipe.", error));
+    }
     if (!$("#repertoire-view").hidden) renderSetlist();
     return true;
   } catch (error) {
@@ -1515,10 +1520,13 @@ function renderTeamManagement() {
   const list = $("#team-management-list");
   list.replaceChildren();
   $("#team-management-status").textContent = adminUsersMessage;
-  const listedMembers = new Set();
-  const entries = adminUsersLoaded ? adminUsers.map(user => {
+  const toggleInactive = $("#toggle-inactive-users");
+  toggleInactive.hidden = !adminUsersLoaded;
+  toggleInactive.textContent = `${showInactiveUsers ? "Ocultar" : "Mostrar"} desativados (${adminUsers.filter(user => !user.active).length})`;
+  toggleInactive.setAttribute("aria-pressed", String(showInactiveUsers));
+  const listedMembers = new Set(adminUsersLoaded ? adminUsers.map(user => user.profile.id) : []);
+  const entries = adminUsersLoaded ? adminUsers.filter(user => user.active || showInactiveUsers).map(user => {
     const member = schedule.members.find(item => item.id === user.profile.id) || null;
-    if (member) listedMembers.add(member.id);
     return { user, member };
   }) : [];
   schedule.members.forEach(member => {
@@ -1526,7 +1534,7 @@ function renderTeamManagement() {
   });
   entries.sort((a, b) => (a.user?.name || a.member?.name || "").localeCompare(b.user?.name || b.member?.name || "", "pt-BR"));
   if (!entries.length) {
-    list.append(element("p", "hint", adminUsersLoaded ? "Nenhum cadastro ou membro na escala." : "Nenhum membro na escala ainda."));
+    list.append(element("p", "hint", adminUsersLoaded ? "Nenhum cadastro ativo ou membro na escala." : "Nenhum membro na escala ainda."));
     return;
   }
   for (const { user, member } of entries) {
@@ -1547,9 +1555,9 @@ function renderTeamManagement() {
     const actions = element("div", "team-actions");
     if (user && (user.profile.role !== "admin" || profile?.role === "admin")) {
       actions.append(button("Editar perfil", "subtle", () => openAdminUserEditor(user)));
-      if (user.profile.role !== "admin") actions.append(button(user.active ? "Remover da equipe" : "Reativar", "subtle", event =>
+      if (user.profile.role !== "admin") actions.append(button(user.active ? "Desativar cadastro" : "Reativar cadastro", "subtle", event =>
         setAdminUserActive(user, !user.active, event.currentTarget)));
-    } else if (!user && isManager()) {
+    } else if (!user && adminUsersLoaded && isManager()) {
       actions.append(button("Remover da escala", "subtle", event => removeScheduleMember(member, event.currentTarget)));
     }
     if (actions.childElementCount) row.append(actions);
@@ -1557,11 +1565,16 @@ function renderTeamManagement() {
   }
 }
 async function loadAdminUsers() {
+  while (adminUsersLoading) await adminUsersLoading;
   if (!isManager()) return;
-  adminUsersMessage = adminUsersLoaded ? "Atualizando cadastros…" : "Carregando cadastros…";
-  renderTeamManagement();
+  let release;
+  adminUsersLoading = new Promise(resolve => { release = resolve; });
+  const actorId = profile.id;
   try {
+    adminUsersMessage = adminUsersLoaded ? "Atualizando cadastros…" : "Carregando cadastros…";
+    renderTeamManagement();
     const result = await postAdmin({ action: "adminListUsers" });
+    if (!isManager() || profile.id !== actorId) return;
     if (!Array.isArray(result.users) || result.users.some(user =>
       !user || typeof user.name !== "string" || !Number.isSafeInteger(user.version) ||
       typeof user.active !== "boolean" || !validProfile(user.profile))) {
@@ -1574,9 +1587,11 @@ async function loadAdminUsers() {
     renderTeamManagement();
   } catch (error) {
     console.error("Não foi possível carregar os cadastros da equipe.", error);
-    adminUsersMessage = `Não foi possível carregar cadastros: ${error.message}`;
-    renderTeamManagement();
-  }
+    if (isManager() && profile.id === actorId) {
+      adminUsersMessage = `Não foi possível carregar cadastros: ${error.message}`;
+      renderTeamManagement();
+    }
+  } finally { adminUsersLoading = null; release(); }
 }
 function openAdminUserEditor(user = null) {
   adminUserBeingEdited = user;
@@ -1632,12 +1647,12 @@ $("#admin-user-form").addEventListener("submit", async event => {
 async function setAdminUserActive(user, active, buttonElement) {
   const message = active
     ? `Reativar ${user.name}? A pessoa poderá se cadastrar novamente na escala.`
-    : `Remover ${user.name} da equipe? O membro, as disponibilidades e as alocações serão removidos da escala. O perfil e o repertório pessoal serão mantidos na planilha.`;
+    : `Desativar o cadastro de ${user.name}? A pessoa, suas disponibilidades e alocações serão removidas da escala. O cadastro e o repertório pessoal serão mantidos para possível reativação.`;
   if (!confirm(message)) return;
-  await withButtonBusy(buttonElement, active ? "Reativando…" : "Removendo…", async () => {
+  await withButtonBusy(buttonElement, active ? "Reativando…" : "Desativando…", async () => {
     try {
       const result = await postAdmin({ action: "adminSetUserActive", name: user.name, expectedVersion: user.version, active });
-      notify(active ? `Cadastro de ${result.user.name} reativado.` : `${result.user.name} removido da equipe.`, "success");
+      notify(active ? `Cadastro de ${result.user.name} reativado.` : `Cadastro de ${result.user.name} desativado.`, "success");
       await loadSchedule();
       await loadAdminUsers();
       return true;
@@ -1652,12 +1667,15 @@ $("#nav-schedule").addEventListener("click", async () => {
   showPage("schedule");
   await loadSchedule();
   await registerMember();
+  if (isManager()) await loadAdminUsers();
 });
 $("#refresh-schedule").addEventListener("click", event => withButtonBusy(event.currentTarget, "Atualizando…", async () => {
   await loadSchedule();
   await registerMember();
+  if (isManager()) await loadAdminUsers();
 }));
 $("#refresh-users").addEventListener("click", event => withButtonBusy(event.currentTarget, "Carregando…", loadAdminUsers));
+$("#toggle-inactive-users").addEventListener("click", () => { showInactiveUsers = !showInactiveUsers; renderTeamManagement(); });
 $("#create-user").addEventListener("click", () => openAdminUserEditor());
 $("#schedule-month").addEventListener("change", renderSchedule);
 $("#save-period").addEventListener("click", async () => {
