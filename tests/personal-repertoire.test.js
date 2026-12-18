@@ -51,7 +51,7 @@ test("trocar de conta exige cadastro existente e conserva seu papel", async () =
     $: selector => nodes[selector],
     personalBusy: false, personalReadId: 0,
     fetchPersonalAccount: async () => account,
-    activatePersonalAccount: async value => { activated = value; },
+    activatePersonalAccount: async value => { activated = value; return true; },
     leaderCredentials: async () => { leaderVerified = true; },
     withButtonBusy: async (button, text, action) => action(),
     notify() {}, console: { error() {} }
@@ -91,6 +91,7 @@ test("seleção de cargo no perfil exige senha e mantém o cadastro após erro",
     "#profile-role": { value: "subleader", dataset: { changed: "true" } },
     "#profile-create-new": { checked: false },
     "#profile-error": { textContent: "" },
+    "#schedule-view": { hidden: true },
     "#profile-dialog": { close() { this.closed = true; } }
   };
   const context = {
@@ -104,7 +105,7 @@ test("seleção de cargo no perfil exige senha e mantém o cadastro após erro",
       account = { ...account, profile: next, version: version + 1 };
       return account;
     },
-    leaderCredentials: async () => ({}), activatePersonalAccount: async value => { context.profile = value.profile; },
+    leaderCredentials: async () => ({}), activatePersonalAccount: async value => { context.profile = value.profile; return true; },
     withButtonBusy: async (button, text, action) => action(), notify() {}, console: { error() {} }
   };
   vm.createContext(context);
@@ -118,6 +119,7 @@ test("seleção de cargo no perfil exige senha e mantém o cadastro após erro",
   assert.equal(account.profile.id, member.id);
   assert.equal(context.profile.role, "subleader");
   assert.equal(nodes["#profile-dialog"].closed, true);
+  assert.equal(nodes["#profile-error"].textContent, "");
 });
 
 test("trocar de perfil invalida o planejamento anterior e atualiza a escala", async () => {
@@ -141,7 +143,11 @@ test("trocar de perfil invalida o planejamento anterior e atualiza a escala", as
     personalStatus: () => calls.push("status"),
     renderSetlist: () => calls.push("repertoire"),
     renderSchedule: () => calls.push("render"),
-    loadSchedule: async () => calls.push("reload")
+    loadSchedule: async () => calls.push("reload"),
+    registerMember: async () => { calls.push("register"); return true; },
+    isManager: () => context.profile.role === "admin",
+    loadAdminUsers: async () => calls.push("users"),
+    readStored: () => "token", leaderTokenKey: id => id
   };
   vm.createContext(context);
   vm.runInContext(fn[0], context);
@@ -153,5 +159,11 @@ test("trocar de perfil invalida o planejamento anterior e atualiza a escala", as
   assert.equal(context.adminUsersLoaded, false);
   assert.equal(context.expandedScheduleDates.size, 0);
   assert.ok(saved.some(item => item.key === "profile" && item.value === member));
-  assert.deepEqual(calls, ["profile", "status", "repertoire", "render", "reload"]);
+  assert.deepEqual(calls, ["profile", "status", "repertoire", "render", "reload", "register"]);
+  calls.length = 0;
+  await context.activatePersonalAccount({ profile: manager, version: 1, repertoires: {} });
+  assert.deepEqual(calls, ["profile", "status", "repertoire", "render", "reload", "register", "users"]);
+  calls.length = 0;
+  await context.activatePersonalAccount({ profile: { ...manager, instruments: ["Violão"] }, version: 2, repertoires: {} });
+  assert.deepEqual(calls, ["profile", "status", "repertoire", "register", "users"]);
 });

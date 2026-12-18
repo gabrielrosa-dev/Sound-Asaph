@@ -110,6 +110,9 @@ body.stage .brand-icon { color: #171326; }
 .card, .notice, .schedule-day { border-radius: 20px; box-shadow: var(--shadow); }
 .card { padding: 24px; }
 .notice { padding: 16px 20px; }
+.schedule-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+.schedule-tabs button { flex: 1 1 150px; }
+.schedule-tabs button.active { background: var(--accent); color: var(--surface); }
 .schedule-head { gap: 12px; }
 .schedule-list { gap: 12px; margin: 20px 0; }
 .schedule-day { padding: 20px; }

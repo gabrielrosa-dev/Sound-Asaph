@@ -59,12 +59,13 @@ const driveAudioIds = new Map();
 let scheduleBusy = false;
 let scheduleReadId = 0;
 let schedulePlanningActor = "";
+let scheduleTab = "dates";
 let leaderUnlocked = !!(profile && profile.role !== "member" && readStored(leaderTokenKey(profile.id), ""));
 let adminUsers = [];
 let adminUsersLoaded = false;
 let adminUsersLoading = null;
 let showInactiveUsers = false;
-let adminUsersMessage = "Atualize os cadastros para ver todos os perfis.";
+let adminUsersMessage = "Os cadastros serão carregados automaticamente.";
 let adminUserBeingEdited = null;
 let pendingScheduleSuggestion = null;
 const expandedScheduleDates = new Set();
@@ -193,9 +194,20 @@ $$("[name=instrument], [name=vocal]").forEach(input => input.addEventListener("c
 function applyProfile() {
   $("#app").hidden = !validProfile(profile);
   $$(".admin-only").forEach(node => { node.hidden = !isManager(); });
+  setScheduleTab(scheduleTab);
   $("#profile-button").textContent = profile?.name || "Meu perfil";
 }
 function isManager() { return ["admin", "subleader"].includes(profile?.role) && leaderUnlocked; }
+function setScheduleTab(tab) {
+  scheduleTab = isManager() && ["planning", "team"].includes(tab) ? tab : "dates";
+  for (const name of ["planning", "dates", "team"]) {
+    const active = name === scheduleTab;
+    $(`#schedule-panel-${name}`).hidden = !active;
+    const control = $(`#schedule-tab-${name}`);
+    control.classList.toggle("active", active);
+    control.setAttribute("aria-pressed", String(active));
+  }
+}
 function leaderTokenKey(id) { return `sound-asaph-leader-session:${apiUrl}:${id}`; }
 async function ensureLeadershipConfigured() {
   if (!apiUrl) throw new Error("Configure o Apps Script para administrar a equipe.");
@@ -245,7 +257,7 @@ async function activatePersonalAccount(account) {
     schedulePlanningActor = "";
     adminUsers = [];
     adminUsersLoaded = false;
-    adminUsersMessage = "Atualize os cadastros para ver todos os perfis.";
+    adminUsersMessage = "Os cadastros serão carregados automaticamente.";
     expandedScheduleDates.clear();
     openScheduleEditors.clear();
   }
@@ -263,6 +275,12 @@ async function activatePersonalAccount(account) {
     renderSchedule();
     await loadSchedule();
   }
+  if (!$("#schedule-view").hidden) {
+    const registered = await registerMember();
+    if (isManager()) await loadAdminUsers();
+    return registered;
+  }
+  return true;
 }
 
 $("#profile-role").addEventListener("change", () => { $("#profile-role").dataset.changed = "true"; });
@@ -276,6 +294,7 @@ $("#profile-form").addEventListener("submit", async event => {
     return;
   }
   const switching = !validProfile(profile) || personalName(profile.name) !== personalName(name);
+  $("#profile-error").textContent = "";
   personalReadId++;
   personalBusy = true;
   await withButtonBusy(event.submitter || $("#profile-form button[type=submit]"), "Salvando perfil…", async () => {
@@ -325,8 +344,12 @@ $("#profile-form").addEventListener("submit", async event => {
         next = account.profile;
       }
       if (next.role !== "member") await leaderCredentials(next, password);
-      await activatePersonalAccount(account);
+      const updated = await activatePersonalAccount(account);
       $("#profile-dialog").close();
+      if (!updated) {
+        notify("Perfil salvo, mas não foi possível atualizar a escala. Confira a conexão e tente novamente.", "error");
+        return true;
+      }
       notify("Perfil salvo. O nome identifica seu repertório; os dados não são privados.", "success");
       return true;
     } catch (error) {
@@ -366,8 +389,12 @@ $("#switch-account-form").addEventListener("submit", async event => {
       const account = await fetchPersonalAccount(name);
       if (!account.profile) throw new Error("Cadastro não encontrado. Nenhum cadastro foi alterado.");
       if (account.profile.role !== "member") await leaderCredentials(account.profile);
-      await activatePersonalAccount(account);
+      const updated = await activatePersonalAccount(account);
       $("#switch-account-dialog").close();
+      if (!updated) {
+        notify("Conta acessada, mas não foi possível atualizar a escala. Confira a conexão e tente novamente.", "error");
+        return true;
+      }
       notify("Conta acessada. O nome identifica seu repertório; os dados não são privados.", "success");
       return true;
     } catch (error) {
@@ -1736,9 +1763,10 @@ function renderSchedule() {
   const members = new Map(schedule.members.map(member => [member.id, member]));
   const list = $("#schedule-dates");
   list.replaceChildren();
-  for (const date of scheduleDates(month)) {
+  const visibleDates = scheduleDates(month).filter(date => date >= today());
+  if (!visibleDates.length) list.append(element("p", "hint", "Não há datas a partir de hoje neste mês."));
+  for (const date of visibleDates) {
     const row = element("div", "schedule-day");
-    if (date < today()) row.classList.add("is-past");
     const specialDate = schedule.dates.includes(date);
     if (specialDate) row.classList.add("is-special");
     const header = element("div", "schedule-day-header");
@@ -1842,7 +1870,6 @@ function renderSchedule() {
     }
     row.append(details);
     const votingOpen = periodOpen(month);
-    const datePassed = date < today();
     const votes = element("div", "schedule-votes");
     for (const [session, label] of [["morning", "Manhã"], ["evening", "Noite"]]) {
       if (!sessionEnabled(date, session) || (session === "evening" && isFifthSunday(date))) continue;
@@ -1850,7 +1877,7 @@ function renderSchedule() {
       const input = document.createElement("input");
       input.type = "checkbox";
       input.checked = (schedule.availabilityBySession[profile.id]?.[session] || []).includes(date);
-      input.disabled = !votingOpen || datePassed;
+      input.disabled = !votingOpen;
       input.addEventListener("change", async () => {
         const selected = input.checked;
         input.disabled = true;
@@ -1863,7 +1890,7 @@ function renderSchedule() {
       votes.append(availability);
     }
     row.append(votes);
-    if (!votingOpen || datePassed) row.append(element("p", "hint", datePassed ? "Data já passou" : "Votação fechada"));
+    if (!votingOpen) row.append(element("p", "hint", "Votação fechada"));
     if (!canView) row.append(element("p", "hint", "Ocupações e músicas aparecem após a publicação da escala."));
     row.addEventListener("click", event => {
       if (!event.target.closest("button, input, select, label, a, .schedule-day-details, .special-time-editor")) toggle.click();
@@ -2033,6 +2060,9 @@ $("#nav-schedule").addEventListener("click", async () => {
   await registerMember();
   if (isManager()) await loadAdminUsers();
 });
+for (const tab of ["planning", "dates", "team"]) {
+  $(`#schedule-tab-${tab}`).addEventListener("click", () => setScheduleTab(tab));
+}
 $("#refresh-schedule").addEventListener("click", event => withButtonBusy(event.currentTarget, "Atualizando…", async () => {
   await loadSchedule();
   await registerMember();

@@ -293,6 +293,40 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   assert.equal(published.children[0].children[0].disabled, false);
   published.children[0].children[0].click();
   assert.equal(published.children.find(child => child.className === "schedule-day-details").hidden, false);
+  context.today = () => "2026-12-24";
+  context.renderSchedule();
+  assert.equal(list.children.length, 1);
+  assert.equal(list.children[0].children[0].children[0].children[0].children[0].textContent, "2026-12-24");
+  assert.deepEqual(context.schedule.dates, ["2026-12-24"]);
+  context.today = () => "2026-12-25";
+  context.renderSchedule();
+  assert.match(list.children[0].textContent, /Não há datas/);
+});
+
+test("abas de escala mostram uma seção e respeitam o perfil", () => {
+  const nodes = {};
+  for (const name of ["planning", "dates", "team"]) {
+    nodes[`#schedule-panel-${name}`] = { hidden: false };
+    nodes[`#schedule-tab-${name}`] = {
+      attributes: {}, classList: { toggle(name, active) { this.active = active; } },
+      setAttribute(name, value) { this.attributes[name] = value; }
+    };
+  }
+  const context = { scheduleTab: "dates", manager: true, isManager: () => context.manager, $: selector => nodes[selector] };
+  vm.createContext(context);
+  vm.runInContext(functionSource("setScheduleTab"), context);
+  context.setScheduleTab("planning");
+  assert.equal(nodes["#schedule-panel-planning"].hidden, false);
+  assert.equal(nodes["#schedule-panel-dates"].hidden, true);
+  assert.equal(nodes["#schedule-tab-planning"].attributes["aria-pressed"], "true");
+  context.setScheduleTab("team");
+  assert.equal(nodes["#schedule-panel-team"].hidden, false);
+  assert.equal(nodes["#schedule-panel-planning"].hidden, true);
+  context.manager = false;
+  context.setScheduleTab("team");
+  assert.equal(nodes["#schedule-panel-team"].hidden, true);
+  assert.equal(nodes["#schedule-panel-dates"].hidden, false);
+  assert.equal(nodes["#schedule-tab-dates"].attributes["aria-pressed"], "true");
 });
 
 test("escala local da liderança é persistida sem armazenar rascunhos remotos", () => {
