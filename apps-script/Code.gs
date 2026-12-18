@@ -17,6 +17,9 @@ function doGet(event) {
     if (event && event.parameter && event.parameter.action === "capabilities") {
       return respond_({ fixedRoles: true });
     }
+    if (event && event.parameter && event.parameter.action === "audioFile") {
+      return respond_({ id: findAudioFile_(event.parameter.path) });
+    }
     if (event && event.parameter && event.parameter.action === "personalRepertoire") {
       var lock = LockService.getScriptLock();
       try {
@@ -28,7 +31,32 @@ function doGet(event) {
     }
     return respond_(readSchedule_());
   }
-  catch (error) { return respond_({ error: "Não foi possível ler a escala: " + error.message }); }
+  catch (error) { return respond_({ error: "Não foi possível ler os dados: " + error.message }); }
+}
+
+function findAudioFile_(relativePath) {
+  var folderId = PropertiesService.getScriptProperties().getProperty("AUDIO_FOLDER_ID");
+  if (!folderId) throw new Error("Configure AUDIO_FOLDER_ID nas propriedades do script.");
+  if (typeof relativePath !== "string" || relativePath.length > 2000 ||
+      !/\.(mp3|m4a|mp4|mpeg|ogg|wav)$/i.test(relativePath)) throw new Error("Caminho de áudio inválido.");
+  var parts = relativePath.split("/");
+  if (parts.some(function (part) { return !part || part === "." || part === ".." || /[\u0000-\u001f\\]/.test(part); })) {
+    throw new Error("Caminho de áudio inválido.");
+  }
+  var folder = DriveApp.getFolderById(folderId);
+  if (parts.length > 1 && parts[0].normalize("NFC") === folder.getName().normalize("NFC")) parts.shift();
+  var fileName = parts.pop();
+  parts.forEach(function (part) {
+    var matches = folder.getFoldersByName(part);
+    if (!matches.hasNext()) throw new Error("Pasta do áudio não encontrada: " + part);
+    folder = matches.next();
+    if (matches.hasNext()) throw new Error("Há pastas duplicadas com o nome: " + part);
+  });
+  var files = folder.getFilesByName(fileName);
+  if (!files.hasNext()) throw new Error("Arquivo de áudio não encontrado: " + fileName);
+  var file = files.next();
+  if (files.hasNext()) throw new Error("Há arquivos duplicados com o nome: " + fileName);
+  return file.getId();
 }
 
 function doPost(event) {

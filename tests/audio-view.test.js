@@ -36,7 +36,7 @@ test("áudios locais e publicados exibem identificação e controles apropriados
     },
     document: { createElement: tag => node(tag) },
     URL: { revokeObjectURL() {}, createObjectURL: () => "blob:local" },
-    audioUrls: [], currentId: "song", profile: { role: "admin" },
+    audioUrls: [], currentId: "song", profile: { role: "admin" }, driveAudioEnabled: false,
     audioRequest: async () => [{ id: "local", songId: "song", label: "Voz", blob: {} }],
     audioIndex: [{ folderId: "folder", audioKey: "key", label: "Instrumental", path: "audio/teste.mp3" }],
     notify() {}, confirm: () => false
@@ -68,4 +68,65 @@ test("áudios locais e publicados exibem identificação e controles apropriados
   context.profile.role = "member";
   await context.renderAudio({ id: "song", folderId: "folder", audioKey: "key" });
   assert.equal(list.children[0].children[0].children.length, 1);
+});
+
+test("áudio do Drive usa a prévia incorporada e mantém o link para abrir o arquivo", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const render = source.match(/async function renderAudio\(song\) \{[\s\S]*?\n\}/);
+  const node = (tag, className = "", textContent = "") => ({
+    tag, className, textContent, children: [], attributes: {},
+    classList: { toggle: () => true },
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    addEventListener() {}
+  });
+  const list = node("div");
+  const context = {
+    $: selector => selector === "#audio-list" ? list : { hidden: false },
+    element: node, button: (text, className) => node("button", className, text),
+    document: { createElement: tag => node(tag) },
+    URL: { revokeObjectURL() {} }, console,
+    audioUrls: [], currentId: "song", profile: { role: "member" }, driveAudioEnabled: true,
+    audioRequest: async () => [],
+    audioIndex: [{ folderId: "folder", audioKey: "key", label: "Melodia", path: "Músicas/Melodia.mp3" }],
+    findDriveAudio: async () => "drive-id",
+    notify() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(render[0], context);
+  await context.renderAudio({ id: "song", folderId: "folder", audioKey: "key" });
+  await new Promise(resolve => setImmediate(resolve));
+  const player = list.children[0].children[1];
+  assert.equal(player.children[0].src, "https://drive.google.com/file/d/drive-id/preview");
+  assert.equal(player.children[1].href, "https://drive.google.com/file/d/drive-id/view");
+});
+
+test("busca no Drive aceita somente caminhos de áudio e detecta nomes duplicados", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "apps-script", "Code.gs"), "utf8");
+  const iterator = items => {
+    let index = 0;
+    return { hasNext: () => index < items.length, next: () => items[index++] };
+  };
+  const file = { getId: () => "audio-id" };
+  let duplicate = false;
+  const musicFolder = {
+    getFilesByName: name => iterator(name === "Melodia.mp3" ? (duplicate ? [file, file] : [file]) : [])
+  };
+  const root = {
+    getName: () => "Músicas",
+    getFoldersByName: name => iterator(name === "Aclame ao Senhor" ? [musicFolder] : [])
+  };
+  const context = {
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => "root-id" }) },
+    DriveApp: { getFolderById: () => root }
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+  assert.equal(context.findAudioFile_("Músicas/Aclame ao Senhor/Melodia.mp3"), "audio-id");
+  assert.equal(context.findAudioFile_("Aclame ao Senhor/Melodia.mp3"), "audio-id");
+  assert.throws(() => context.findAudioFile_("../Melodia.mp3"), /inválido/);
+  assert.throws(() => context.findAudioFile_("Aclame ao Senhor/documento.pdf"), /inválido/);
+  duplicate = true;
+  assert.throws(() => context.findAudioFile_("Aclame ao Senhor/Melodia.mp3"), /duplicados/);
 });

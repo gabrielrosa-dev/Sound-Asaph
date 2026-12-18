@@ -20,6 +20,7 @@ const ENHARMONIC = { Db: "C#", Eb: "D#", Gb: "F#", Ab: "G#", Bb: "A#", Cb: "B", 
 const CHORD = /\[([A-G](?:#|b)?(?:[^/\]\s]+)?(?:\/[A-G](?:#|b)?)?)\]/g;
 const KEY = /^[A-G](?:#|b)?(?:m|min|maj|sus|dim|aug)?$/;
 const apiUrl = (window.SOUND_ASAPH_CONFIG || {}).scheduleApiUrl || "";
+const driveAudioEnabled = (window.SOUND_ASAPH_CONFIG || {}).driveAudioEnabled === true;
 const emptySchedule = () => ({ version: 0, members: [], dates: [], availability: {}, assignments: {}, periods: {}, repertoires: {}, dateDescriptions: {} });
 
 let profile = readStored(KEYS.profile, null);
@@ -54,6 +55,7 @@ let vocalPriority = [];
 let timer = null;
 let timerTarget = null;
 let audioUrls = [];
+const driveAudioIds = new Map();
 let schedulePassword = "";
 let scheduleBusy = false;
 let adminUsers = [];
@@ -759,6 +761,22 @@ async function audioRequest(method, value) {
     transaction.onabort = () => { database.close(); reject(transaction.error || new Error("Operação cancelada.")); };
   });
 }
+async function findDriveAudio(path) {
+  if (!apiUrl) throw new Error("Configure o Apps Script para consultar os áudios do Drive.");
+  if (driveAudioIds.has(path)) return driveAudioIds.get(path);
+  const url = new URL(apiUrl);
+  url.searchParams.set("action", "audioFile");
+  url.searchParams.set("path", path);
+  const response = await fetchPersonal(url.href, { cache: "no-store" });
+  if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+  const result = await response.json();
+  if (result.error) throw new Error(result.error);
+  if (typeof result.id !== "string" || !/^[a-zA-Z0-9_-]+$/.test(result.id)) {
+    throw new Error("Atualize e reimplante o Apps Script para acessar os áudios do Drive.");
+  }
+  driveAudioIds.set(path, result.id);
+  return result.id;
+}
 async function renderAudio(song) {
   audioUrls.forEach(url => URL.revokeObjectURL(url)); audioUrls = [];
   const list = $("#audio-list");
@@ -782,13 +800,34 @@ async function renderAudio(song) {
       element("span", "audio-source", track.blob ? "Neste dispositivo" : "Catálogo"));
     headingContent.append(icon, info);
     heading.append(headingContent);
-    const player = document.createElement("audio");
-    player.controls = true; player.preload = "none";
+    const fromDrive = !track.blob && driveAudioEnabled;
+    const player = document.createElement(fromDrive ? "div" : "audio");
+    if (!fromDrive) { player.controls = true; player.preload = "none"; }
+    else player.className = "drive-audio";
     player.id = `audio-player-${index}`;
     player.setAttribute("aria-label", `Reproduzir ${name}`);
     if (track.blob) { const url = URL.createObjectURL(track.blob); audioUrls.push(url); player.src = url; }
-    else player.src = `musicas/${track.path.split("/").map(encodeURIComponent).join("/")}`;
-    player.addEventListener("error", () => notify("Áudio indisponível. Confira se o arquivo foi publicado ou adicione-o neste aparelho."));
+    else if (!fromDrive) player.src = `musicas/${track.path.split("/").map(encodeURIComponent).join("/")}`;
+    if (!fromDrive) player.addEventListener("error", () => notify("Áudio indisponível. Confira se o arquivo foi publicado ou adicione-o neste aparelho."));
+    else {
+      player.append(element("p", "hint", "Localizando áudio no Google Drive..."));
+      findDriveAudio(track.path).then(id => {
+        if (song.id !== currentId || $("#audio-section").hidden) return;
+        const frame = document.createElement("iframe");
+        frame.src = `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview`;
+        frame.title = `Áudio ${name} no Google Drive`;
+        frame.loading = "lazy";
+        frame.allow = "autoplay";
+        const link = element("a", "text-button", "Abrir no Google Drive");
+        link.href = `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        player.replaceChildren(frame, link);
+      }).catch(error => {
+        console.error(`Não foi possível localizar o áudio ${name}.`, error);
+        player.replaceChildren(element("p", "error", `Áudio indisponível: ${error.message}`));
+      });
+    }
     if (track.blob && profile?.role === "admin") {
       const remove = button("Remover", "subtle audio-remove", async () => {
         if (!confirm("Remover este áudio do aparelho?")) return;

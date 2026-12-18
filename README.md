@@ -35,7 +35,16 @@ O catálogo original permanece em `data/songs.json` e `data/folder-songs.json`. 
 
 ### Áudios
 
-Os áudios aparecem acima da cifra ao abrir a música pelo catálogo; ao abrir pelo repertório ou modo culto, não são exibidos. Apenas o perfil de líder pode adicionar áudios na interface, mas o acesso a esse perfil não é autenticado. Áudios adicionados ficam no IndexedDB **daquele aparelho** e podem ser reproduzidos offline, sujeitos ao espaço disponível e à limpeza do navegador. O catálogo antigo também aponta para arquivos em `musicas/`; esses arquivos não são enviados ao GitHub automaticamente e, se não forem publicados, aparecerão como indisponíveis. Áudios publicados são reproduzidos pela rede e não são baixados automaticamente pelo PWA. Para uso offline, adicione-os ao aparelho enquanto estiver conectado ou selecione arquivos já disponíveis nele.
+Os áudios aparecem acima da cifra ao abrir a música pelo catálogo; ao abrir pelo repertório ou modo culto, não são exibidos. Apenas o perfil de líder pode adicionar áudios na interface, mas o acesso a esse perfil não é autenticado. Áudios adicionados ficam no IndexedDB **daquele aparelho** e podem ser reproduzidos offline, sujeitos ao espaço disponível e à limpeza do navegador.
+
+Para usar os áudios compartilhados do Google Drive:
+
+1. Na pasta que contém os arquivos e subpastas de músicas, compartilhe somente conteúdo autorizado para distribuição e permita a visualização por qualquer pessoa com o link. Os arquivos ficam acessíveis a quem tiver seus links; confirme que não há material privado na pasta.
+2. No projeto do Apps Script, adicione a propriedade `AUDIO_FOLDER_ID` com o ID dessa pasta, além das propriedades da escala descritas abaixo. A conta que executa o script precisa ter acesso à pasta e seus arquivos.
+3. Atualize o conteúdo do Apps Script com `apps-script/Code.gs` e publique uma **nova versão da implantação**. Em `config.js`, ative `driveAudioEnabled: true` junto à URL `/exec`.
+4. O índice `data/folder-audio.json` determina quais caminhos e músicas são procurados no Drive. A estrutura e os nomes devem corresponder aos arquivos na pasta configurada; a pasta raiz pode se chamar `Músicas`. Arquivos novos não aparecem automaticamente no índice. Depois de atualizar o catálogo, abra o site e teste algumas faixas.
+
+O Google Drive exibe seu próprio reprodutor incorporado e pode impor limites de acesso. É necessário estar conectado à internet, e o PWA não baixa esses áudios automaticamente. Se a prévia falhar, use o link **Abrir no Google Drive** e confira as permissões. Para uso offline, adicione os arquivos ao aparelho.
 
 ## Escalas compartilhadas grátis
 
