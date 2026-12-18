@@ -34,3 +34,83 @@ test("cópias pessoais usam o nome e a origem, validando data, perfil e ajustes"
   value.repertoires["2026-12-13"].morning[0].capo = 13;
   assert.equal(context.validPersonal(value, "Pessoa Um"), false);
 });
+
+test("trocar de conta exige cadastro existente e conserva seu papel", async () => {
+  const listener = source.match(/\$\("#switch-account-form"\)\.addEventListener\("submit", async event => \{[\s\S]*?\n\}\);/);
+  assert.ok(listener);
+  const nodes = {
+    "#switch-account-form": { addEventListener: (type, handler) => { nodes.submit = handler; } },
+    "#switch-account-name": { value: "Inexistente.Teste" },
+    "#switch-account-error": { textContent: "" },
+    "#switch-account-dialog": { close() { this.closed = true; } }
+  };
+  let account = { profile: null };
+  let activated = null;
+  let leaderVerified = false;
+  const context = {
+    $: selector => nodes[selector],
+    personalBusy: false, personalReadId: 0,
+    fetchPersonalAccount: async () => account,
+    activatePersonalAccount: async value => { activated = value; },
+    leaderCredentials: async () => { leaderVerified = true; },
+    withButtonBusy: async (button, text, action) => action(),
+    notify() {}, console: { error() {} }
+  };
+  vm.createContext(context);
+  vm.runInContext(listener[0], context);
+  const submit = () => nodes.submit({ preventDefault() {}, submitter: {} });
+  await submit();
+  assert.match(nodes["#switch-account-error"].textContent, /não encontrado/i);
+  assert.equal(activated, null);
+  account = { profile: { id: "sub", name: "Sub.Teste", role: "subleader" } };
+  nodes["#switch-account-name"].value = "Sub.Teste";
+  await submit();
+  assert.equal(activated.profile.role, "subleader");
+  assert.equal(leaderVerified, false);
+  account = { profile: { id: "leader", name: "Lider.Teste", role: "admin" } };
+  context.leaderCredentials = async () => { throw new Error("Senha incorreta."); };
+  activated = null;
+  await submit();
+  assert.equal(activated, null);
+  assert.match(nodes["#switch-account-error"].textContent, /Senha incorreta/);
+  context.leaderCredentials = async () => { leaderVerified = true; };
+  await submit();
+  assert.equal(leaderVerified, true);
+  assert.equal(activated.profile.role, "admin");
+});
+
+test("trocar de perfil invalida o planejamento anterior e atualiza a escala", async () => {
+  const fn = source.match(/async function activatePersonalAccount\(account\) \{[\s\S]*?\n\}/);
+  assert.ok(fn);
+  const manager = { id: "leader", name: "Lider.Teste", role: "admin" };
+  const member = { id: "member", name: "Pessoa.Teste", role: "member" };
+  const saved = [];
+  const calls = [];
+  const context = {
+    profile: manager, personal: null, personalAvailable: false,
+    scheduleReadId: 0, schedulePlanningActor: "leader",
+    adminUsers: [manager], adminUsersLoaded: true, adminUsersMessage: "",
+    expandedScheduleDates: new Set(["2026-12-20"]), openScheduleEditors: new Set(["2026-12-20:morning"]),
+    KEYS: { profile: "profile" }, apiUrl: "https://example.test/exec",
+    validProfile: value => !!value,
+    personalName: value => value.toLowerCase(), personalKey: value => value.toLowerCase(),
+    persist: (key, value) => saved.push({ key, value }),
+    $: () => ({ hidden: false }),
+    applyProfile: () => calls.push("profile"),
+    personalStatus: () => calls.push("status"),
+    renderSetlist: () => calls.push("repertoire"),
+    renderSchedule: () => calls.push("render"),
+    loadSchedule: async () => calls.push("reload")
+  };
+  vm.createContext(context);
+  vm.runInContext(fn[0], context);
+  const account = { profile: member, version: 1, repertoires: {} };
+  await context.activatePersonalAccount(account);
+  assert.equal(context.profile, member);
+  assert.equal(context.scheduleReadId, 1);
+  assert.equal(context.schedulePlanningActor, "");
+  assert.equal(context.adminUsersLoaded, false);
+  assert.equal(context.expandedScheduleDates.size, 0);
+  assert.ok(saved.some(item => item.key === "profile" && item.value === member));
+  assert.deepEqual(calls, ["profile", "status", "repertoire", "render", "reload"]);
+});

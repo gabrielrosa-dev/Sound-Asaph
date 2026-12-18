@@ -152,7 +152,8 @@ function openProfile() {
   const existing = validProfile(profile) ? profile : null;
   $("#profile-name").value = existing?.name || "";
   $("#profile-role").value = existing?.role || "member";
-  $("#profile-role").disabled = !!existing;
+  $("#profile-role-display").value = ({ member: "Membro", subleader: "Sublíder", admin: "Líder" })[existing?.role || "member"];
+  $("#switch-account").hidden = !existing;
   $("#profile-create-new-label").hidden = !existing;
   $("#profile-create-new").checked = false;
   instrumentPriority = [...(existing?.instruments || [])];
@@ -234,6 +235,34 @@ function clearLeaderSession(accountProfile = profile) {
   }
 }
 
+async function activatePersonalAccount(account) {
+  const next = account.profile;
+  const changed = !validProfile(profile) || profile.id !== next.id ||
+    personalName(profile.name) !== personalName(next.name) || profile.role !== next.role;
+  if (changed) {
+    scheduleReadId++;
+    schedulePlanningActor = "";
+    adminUsers = [];
+    adminUsersLoaded = false;
+    adminUsersMessage = "Atualize os cadastros para ver todos os perfis.";
+    expandedScheduleDates.clear();
+    openScheduleEditors.clear();
+  }
+  persist(personalKey(next.name), account);
+  persist(KEYS.profile, next);
+  profile = next;
+  personal = account;
+  personalAvailable = true;
+  applyProfile();
+  personalStatus(apiUrl ? "Repertório sincronizado por nome. Os dados podem ser consultados por outras pessoas." :
+    "Repertório pessoal somente neste aparelho. Configure o Apps Script para sincronizar. O nome não tem senha.");
+  if (!$("#repertoire-view").hidden) renderSetlist();
+  if (changed) {
+    renderSchedule();
+    await loadSchedule();
+  }
+}
+
 $("#profile-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (personalBusy) { $("#profile-error").textContent = "Aguarde a operação do repertório terminar."; return; }
@@ -280,16 +309,8 @@ $("#profile-form").addEventListener("submit", async event => {
         account = await savePersonalProfile(name, next, switching, account.version);
         next = account.profile;
       }
-      persist(personalKey(name), account);
-      persist(KEYS.profile, next);
-      profile = next;
-      personal = account;
-      personalAvailable = true;
-      applyProfile();
+      await activatePersonalAccount(account);
       $("#profile-dialog").close();
-      personalStatus(apiUrl ? "Repertório sincronizado por nome. Os dados podem ser consultados por outras pessoas." :
-        "Repertório pessoal somente neste aparelho. Configure o Apps Script para sincronizar. O nome não tem senha.");
-      if (!$("#repertoire-view").hidden) renderSetlist();
       notify("Perfil salvo. O nome identifica seu repertório; os dados não são privados.", "success");
       return true;
     } catch (error) {
@@ -300,8 +321,52 @@ $("#profile-form").addEventListener("submit", async event => {
     } finally { personalBusy = false; }
   });
 });
-$("#profile-dialog").addEventListener("cancel", event => { if (!validProfile(profile)) event.preventDefault(); });
-$("#cancel-profile").addEventListener("click", () => $("#profile-dialog").close());
+$("#switch-account").addEventListener("click", () => {
+  if (personalBusy) { $("#profile-error").textContent = "Aguarde a operação do repertório terminar."; return; }
+  $("#profile-dialog").close();
+  $("#switch-account-name").value = "";
+  $("#switch-account-error").textContent = "";
+  $("#switch-account-dialog").showModal();
+});
+function cancelAccountSwitch() {
+  if (personalBusy) { $("#switch-account-error").textContent = "Aguarde a operação do repertório terminar."; return; }
+  $("#switch-account-dialog").close();
+  openProfile();
+}
+$("#cancel-switch-account").addEventListener("click", cancelAccountSwitch);
+$("#switch-account-dialog").addEventListener("cancel", event => { event.preventDefault(); cancelAccountSwitch(); });
+$("#switch-account-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (personalBusy) { $("#switch-account-error").textContent = "Aguarde a operação do repertório terminar."; return; }
+  const name = $("#switch-account-name").value.trim();
+  if (!name || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) {
+    $("#switch-account-error").textContent = "Informe um nome de acesso válido.";
+    return;
+  }
+  personalReadId++;
+  personalBusy = true;
+  await withButtonBusy(event.submitter || $("#switch-account-form button[type=submit]"), "Entrando…", async () => {
+    try {
+      const account = await fetchPersonalAccount(name);
+      if (!account.profile) throw new Error("Cadastro não encontrado. Nenhum cadastro foi alterado.");
+      if (account.profile.role === "admin") await leaderCredentials(account.profile);
+      await activatePersonalAccount(account);
+      $("#switch-account-dialog").close();
+      notify("Conta acessada. O nome identifica seu repertório; os dados não são privados.", "success");
+      return true;
+    } catch (error) {
+      console.error("Não foi possível trocar de conta.", error);
+      $("#switch-account-error").textContent = error.message;
+      notify(`Não foi possível trocar de conta: ${error.message}`, "error");
+      return false;
+    } finally { personalBusy = false; }
+  });
+});
+$("#profile-dialog").addEventListener("cancel", event => { if (!validProfile(profile) || personalBusy) event.preventDefault(); });
+$("#cancel-profile").addEventListener("click", () => {
+  if (personalBusy) { $("#profile-error").textContent = "Aguarde a operação do repertório terminar."; return; }
+  $("#profile-dialog").close();
+});
 $("#profile-button").addEventListener("click", openProfile);
 $("#nav-catalog").addEventListener("click", () => showPage("catalog"));
 $("#back-catalog").addEventListener("click", () => showPage("catalog"));

@@ -140,10 +140,12 @@
   <dialog id="profile-dialog">
     <form id="profile-form" class="dialog-body">
       <p class="eyebrow">BEM-VINDO À EQUIPE</p><h2>Como você serve?</h2>
+      <button id="switch-account" class="subtle" type="button" hidden>Trocar de conta</button>
       <p class="hint">Use o formato Nome.Sobrenome, por exemplo, Ana.Silva. Para entrar em outro aparelho, informe o mesmo nome. Para um novo perfil, escolha também suas funções.</p>
       <p class="hint">O nome identifica o repertório e os dados podem ser consultados por outras pessoas. Membros e sublíderes não têm senha. Um nome novo renomeia este acesso e mantém o repertório; um nome já cadastrado abre aquele perfil.</p>
       <label>Seu nome<input id="profile-name" required maxlength="80" autocomplete="name" placeholder="Ana.Silva"></label>
-      <label>Perfil<select id="profile-role"><option value="member">Membro</option><option value="subleader" disabled>Sublíder</option><option value="admin" disabled>Líder</option></select></label>
+      <label>Tipo de perfil<input id="profile-role-display" type="text" readonly></label>
+      <input id="profile-role" type="hidden" value="member" hidden>
       <label id="profile-create-new-label" hidden><input id="profile-create-new" type="checkbox"> Criar outro cadastro neste aparelho, sem alterar o cadastro atual</label>
       <p class="hint">Novos cadastros são membros. O líder pode nomear sublíderes na gestão da equipe.</p>
       <fieldset><legend>Instrumentos <span class="hint">(escolha quantos precisar)</span></legend>
@@ -156,7 +158,18 @@
       </fieldset>
       <p class="hint">O líder informa sua senha neste aparelho. Ações de sublíderes não têm verificação de identidade.</p>
       <p id="profile-error" class="error" role="alert"></p>
-      <div class="button-row"><button id="cancel-profile" class="subtle" type="button" hidden>Cancelar</button><button class="primary" type="submit">Salvar e entrar</button></div>
+      <div class="button-row profile-actions"><button id="cancel-profile" class="subtle" type="button" hidden>Cancelar</button><button class="primary" type="submit">Salvar e entrar</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="switch-account-dialog">
+    <form id="switch-account-form" class="dialog-body">
+      <div class="dialog-heading"><div><p class="eyebrow">TROCAR DE CONTA</p><h2>Entrar em outro cadastro</h2></div></div>
+      <p class="hint">Informe o Nome.Sobrenome de um cadastro existente. A troca não altera o cadastro atual.</p>
+      <label>Nome de acesso<input id="switch-account-name" required maxlength="80" autocomplete="username" placeholder="Ana.Silva"></label>
+      <p class="hint">O tipo de perfil é definido pelo cadastro. Somente o líder pode nomear sublíderes.</p>
+      <p id="switch-account-error" class="error" role="alert"></p>
+      <div class="button-row"><button id="cancel-switch-account" class="subtle" type="button">Voltar</button><button class="primary" type="submit">Entrar nesta conta</button></div>
     </form>
   </dialog>
 
