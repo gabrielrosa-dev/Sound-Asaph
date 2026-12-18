@@ -334,6 +334,7 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
     },
     expandedScheduleDates: new Set(),
     $: selector => nodes[selector],
+    updateCultHighlight() {},
     validProfile: () => true,
     scheduleDates: () => ["2026-12-20", "2026-12-24"],
     today: () => "2026-12-01",

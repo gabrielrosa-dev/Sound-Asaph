@@ -283,6 +283,7 @@ body.stage { background: var(--bg); }
 .song-card { border-left: 3px solid transparent; }
 .song-card:hover { border-left-color: var(--teal); transform: translateY(-2px); box-shadow: 0 12px 28px #302c5612; }
 .bottom-nav button.active { color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); }
+.bottom-nav #nav-cult.cult-highlight { color: #fff; background: linear-gradient(135deg, #5942bd, #126f76); box-shadow: 0 3px 12px #5942bd66; }
 .card-heading { align-items: flex-start; }
 .repertoire-planning { border-top: 3px solid var(--teal); }
 .repertoire-list-card { border-top: 3px solid var(--accent); }

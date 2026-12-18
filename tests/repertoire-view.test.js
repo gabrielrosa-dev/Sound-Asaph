@@ -139,6 +139,40 @@ test("modo culto encontra a próxima data publicada do integrante e preserva os 
   assert.equal(context.nextAssignedSessions("2026-12-18", "bia").date, "2026-12-20");
 });
 
+test("destaque do modo culto respeita horário do turno, escala publicada e meia-noite", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const get = name => {
+    const match = source.match(new RegExp(`function ${name}\\([^]*?\\n\\}`));
+    assert.ok(match);
+    return match[0];
+  };
+  const context = {
+    schedule: {
+      periods: { "2026-12": { locked: true } },
+      dates: ["2026-12-24"], rehearsalTimes: { "2026-12-24": { morning: "", evening: "18:20" } },
+      occupations: {
+        "2026-12-20": { morning: [{ memberId: "ana" }], evening: [{ memberId: "bia" }] },
+        "2026-12-24": { morning: [{ memberId: "ana" }], evening: [{ memberId: "bia" }] }
+      }
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(["validDate", "isSunday", "rehearsalTime", "sessionEnabled", "shouldHighlightCult"].map(get).join("\n"), context);
+  const at = (date, time, id) => context.shouldHighlightCult(new Date(`${date}T${time}:00`), id);
+  assert.equal(at("2026-12-20", "07:29", "ana"), false);
+  assert.equal(at("2026-12-20", "07:30", "ana"), true);
+  assert.equal(at("2026-12-20", "10:19", "bia"), false);
+  assert.equal(at("2026-12-20", "10:20", "bia"), true);
+  assert.equal(at("2026-12-20", "23:59", "ana"), true);
+  assert.equal(at("2026-12-21", "00:00", "ana"), false);
+  assert.equal(at("2026-12-20", "12:00", "outra"), false);
+  assert.equal(at("2026-12-24", "23:00", "ana"), false);
+  assert.equal(at("2026-12-24", "17:19", "bia"), false);
+  assert.equal(at("2026-12-24", "17:20", "bia"), true);
+  context.schedule.periods["2026-12"].locked = false;
+  assert.equal(at("2026-12-24", "18:20", "bia"), false);
+});
+
 test("modo culto abre o turno único e pede escolha quando há dois", async () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
   const listener = source.match(/\$\("#nav-cult"\)\.addEventListener\("click", async \(\) => \{[\s\S]*?\n\}\);/);

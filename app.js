@@ -54,6 +54,7 @@ let instrumentPriority = [];
 let vocalPriority = [];
 let timer = null;
 let timerTarget = null;
+let cultHighlightTimer = null;
 let audioUrls = [];
 const driveAudioIds = new Map();
 let scheduleBusy = false;
@@ -1374,6 +1375,35 @@ function sessionEnabled(date, session) {
   const times = schedule.rehearsalTimes?.[date];
   return !times || !!times[session];
 }
+function shouldHighlightCult(now, memberId) {
+  if (!memberId) return false;
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  if (!schedule.periods?.[date.slice(0, 7)]?.locked) return false;
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  return ["morning", "evening"].some(session => {
+    if (!sessionEnabled(date, session) ||
+        !(schedule.occupations?.[date]?.[session] || []).some(item => item.memberId === memberId)) return false;
+    const time = rehearsalTime(date, session);
+    if (!time || !/^\d{2}:\d{2}$/.test(time)) return false;
+    const [hours, part] = time.split(":").map(Number);
+    return hours < 24 && part < 60 && minutes >= hours * 60 + part - 60;
+  });
+}
+function updateCultHighlight() {
+  const highlighted = shouldHighlightCult(new Date(), profile?.id);
+  const control = $("#nav-cult");
+  control.classList.toggle("cult-highlight", highlighted);
+  control.setAttribute("aria-label", highlighted ? "Modo Culto — ensaio agendado para hoje" : "Modo Culto");
+}
+function refreshCultHighlight() {
+  updateCultHighlight();
+  clearTimeout(cultHighlightTimer);
+  const now = new Date();
+  cultHighlightTimer = setTimeout(refreshCultHighlight, 60000 - now.getSeconds() * 1000 - now.getMilliseconds());
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refreshCultHighlight();
+});
 function memberRoles(member) {
   if (Array.isArray(member.instruments)) {
     const roles = [...member.instruments, ...(Array.isArray(member.vocals) ? member.vocals : (member.vocal ? [member.vocal] : []))];
@@ -1918,6 +1948,7 @@ function renderProgramEditor(date, session) {
   return box;
 }
 function renderSchedule() {
+  updateCultHighlight();
   if (!validProfile(profile)) return;
   const month = $("#schedule-month").value;
   const period = schedule.periods[month];
@@ -2433,6 +2464,7 @@ async function start() {
   nextSunday.setDate(nextSunday.getDate() + (7 - nextSunday.getDay()) % 7);
   $("#repertoire-date").value = `${nextSunday.getFullYear()}-${String(nextSunday.getMonth() + 1).padStart(2, "0")}-${String(nextSunday.getDate()).padStart(2, "0")}`;
   applyProfile();
+  refreshCultHighlight();
   restorePersonal();
   if (validProfile(profile)) loadPersonal().catch(error => console.error("Falha ao carregar repertório pessoal.", error));
   if (!validProfile(profile)) openProfile();
