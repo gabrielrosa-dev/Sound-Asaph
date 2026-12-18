@@ -69,10 +69,16 @@ function service(initialFiles = {}, initialSheetRows = []) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "apps-script", "Code.gs"), "utf8"), context);
   const post = body => JSON.parse(context.doPost({ postData: { contents: JSON.stringify(body) } }));
   return { post, get: () => JSON.parse(context.doGet()),
+    getCapabilities: () => JSON.parse(context.doGet({ parameter: { action: "capabilities" } })),
     getPersonal: name => JSON.parse(context.doGet({ parameter: { action: "personalRepertoire", name } })),
     getUsersSheet: () => sheetRows.map(row => [...row]),
     getLegacy: name => contents.get(name) };
 }
+
+test("Apps Script declara suporte a papéis fixos", () => {
+  const api = service();
+  assert.deepEqual(api.getCapabilities(), { fixedRoles: true });
+});
 
 test("repertórios pessoais sincronizam por nome sem alterar repertórios de outros usuários", () => {
   const api = service();
@@ -131,6 +137,39 @@ test("perfil pessoal é recuperado pelo nome e não sobrescreve criação concor
   assert.match(api.post({ action: "personalProfile", name: "Pessoa.Um", expectedVersion: updated.version,
     profile: { ...profile, name: "Outra.Pessoa" } }).error, /inválido/);
   assert.equal(api.getLegacy("repertorios-pessoais.json"), undefined);
+});
+
+test("papéis permanecem fixos no perfil e criar ou promover líder exige senha", () => {
+  const api = service();
+  const member = { id: "membro", name: "Pessoa.Um", role: "member", instruments: ["Teclado"], vocals: [] };
+  const leader = { ...member, id: "lider", name: "Lider.Um", role: "admin" };
+  assert.match(api.post({ action: "personalProfile", name: leader.name, profile: leader, createOnly: true }).error, /Senha/);
+  assert.equal(api.post({ action: "personalProfile", name: leader.name, profile: leader, createOnly: true, password: "test-secret" }).profile.role, "admin");
+  const created = api.post({ action: "personalProfile", name: member.name, profile: member, createOnly: true });
+  assert.match(api.post({ action: "personalProfile", name: member.name, profile: { ...member, role: "admin" },
+    expectedVersion: created.version }).error, /administração/);
+  assert.match(api.post({ action: "personalRename", oldName: member.name, name: "Pessoa.Dois",
+    profile: { ...member, name: "Pessoa.Dois", role: "admin" }, expectedVersion: created.version }).error, /administração/);
+  assert.equal(api.getPersonal(member.name).profile.role, "member");
+  const promoted = api.post({ action: "adminUpdateUser", password: "test-secret", name: member.name,
+    expectedVersion: created.version, profile: { ...member, role: "admin" } });
+  assert.equal(promoted.user.profile.role, "admin");
+});
+
+test("descrições das datas especiais sobrevivem a gravações de clientes antigos", () => {
+  const api = service();
+  const initial = api.get();
+  initial.dates.push("2026-12-24");
+  initial.dateDescriptions["2026-12-24"] = "Culto especial";
+  const saved = api.post({ action: "save", password: "test-secret", expectedVersion: initial.version, schedule: initial });
+  assert.equal(saved.dateDescriptions["2026-12-24"], "Culto especial");
+  delete saved.dateDescriptions;
+  const legacySave = api.post({ action: "save", password: "test-secret", expectedVersion: saved.version, schedule: saved });
+  assert.equal(legacySave.dateDescriptions["2026-12-24"], "Culto especial");
+  delete legacySave.dateDescriptions;
+  legacySave.dates = [];
+  const removed = api.post({ action: "save", password: "test-secret", expectedVersion: legacySave.version, schedule: legacySave });
+  assert.deepEqual(removed.dateDescriptions, {});
 });
 
 test("novos perfis exigem Nome.Sobrenome e contas antigas são migradas da cópia JSON", () => {

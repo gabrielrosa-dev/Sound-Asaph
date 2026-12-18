@@ -92,7 +92,7 @@
         <div class="card-heading"><div><p class="eyebrow">ORGANIZAÇÃO DO MÊS</p><h2>Planejamento da escala</h2></div></div>
         <div class="form-grid"><label>Votação abre<input id="period-start" type="date"></label><label>Votação fecha<input id="period-end" type="date"></label></div>
         <div class="button-row"><button id="save-period" class="subtle" type="button">Salvar período</button><button id="generate-schedule" class="subtle" type="button">Gerar sugestão</button><button id="lock-schedule" class="subtle" type="button">Fixar / reabrir</button></div>
-        <div class="inline-form special-date-form"><label>Data especial<input id="special-date" type="date"></label><button id="add-date" class="primary" type="button">＋ Adicionar data</button></div>
+        <div class="inline-form special-date-form"><label>Data especial<input id="special-date" type="date"></label><label>Descrição<input id="special-date-description" type="text" maxlength="250" placeholder="Ex.: culto especial"></label><button id="add-date" class="primary" type="button">＋ Adicionar data</button></div>
         <p class="field-help">Escolha uma data do mês selecionado. Depois de salvar, ela aparece na lista abaixo para receber disponibilidade e equipe.</p>
       </div>
       <div class="section-title schedule-list-heading"><div><p class="eyebrow">VISÃO DO MÊS</p><h2>Datas e disponibilidade</h2></div></div>
@@ -142,6 +142,7 @@
       <p class="hint">O nome identifica seu repertório pessoal. Não há senha: qualquer pessoa que usar o mesmo nome poderá acessá-lo e alterá-lo. Um nome novo renomeia este acesso e mantém o repertório; um nome já cadastrado abre aquele perfil.</p>
       <label>Seu nome<input id="profile-name" required maxlength="80" autocomplete="name" placeholder="Ana.Silva"></label>
       <label>Perfil<select id="profile-role"><option value="member">Membro</option><option value="admin">Líder</option></select></label>
+      <p class="hint">O papel é definido no cadastro; somente a administração pode alterá-lo. Criar um líder exige a senha administrativa.</p>
       <fieldset><legend>Instrumentos <span class="hint">(escolha quantos precisar)</span></legend>
         <div class="choices"><label><input type="checkbox" name="instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="instrument" value="Violão"> Violão</label><label><input type="checkbox" name="instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="instrument" value="Bateria"> Bateria</label></div>
         <div id="instrument-priority"></div>

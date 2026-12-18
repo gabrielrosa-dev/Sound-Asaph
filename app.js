@@ -20,7 +20,7 @@ const ENHARMONIC = { Db: "C#", Eb: "D#", Gb: "F#", Ab: "G#", Bb: "A#", Cb: "B", 
 const CHORD = /\[([A-G](?:#|b)?(?:[^/\]\s]+)?(?:\/[A-G](?:#|b)?)?)\]/g;
 const KEY = /^[A-G](?:#|b)?(?:m|min|maj|sus|dim|aug)?$/;
 const apiUrl = (window.SOUND_ASAPH_CONFIG || {}).scheduleApiUrl || "";
-const emptySchedule = () => ({ version: 0, members: [], dates: [], availability: {}, assignments: {}, periods: {}, repertoires: {} });
+const emptySchedule = () => ({ version: 0, members: [], dates: [], availability: {}, assignments: {}, periods: {}, repertoires: {}, dateDescriptions: {} });
 
 let profile = readStored(KEYS.profile, null);
 let localSongs = readStored(KEYS.local, []);
@@ -62,6 +62,7 @@ let adminUsersMessage = "Atualize os cadastros para ver todos os perfis.";
 let adminUserBeingEdited = null;
 let pendingScheduleSuggestion = null;
 let scheduleSupportsRepertoires = !apiUrl;
+let scheduleSupportsDescriptions = !apiUrl;
 let toastTimer;
 
 function readStored(key, fallback) {
@@ -142,6 +143,7 @@ function openProfile() {
   const existing = validProfile(profile) ? profile : null;
   $("#profile-name").value = existing?.name || "";
   $("#profile-role").value = existing?.role || "member";
+  $("#profile-role").disabled = !!existing;
   instrumentPriority = [...(existing?.instruments || [])];
   vocalPriority = [...(existing?.vocals || [])];
   $$("[name=instrument]").forEach(input => { input.checked = !!existing?.instruments.includes(input.value); });
@@ -254,37 +256,22 @@ function normalizeText(text) {
   return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
-function catalogWords(song) {
-  const text = normalizeText(song.lyrics.replace(/\[[^\]]+\]/g, " "));
-  return new Set((text.match(/[a-z]{3,}/g) || []).filter(word =>
-    !["intro", "introducao", "verso", "estrofe", "refrao", "interludio", "ponte", "final"].includes(word)));
-}
-
 function sameCatalogSong(a, b) {
-  if (normalizeText(a.title).trim() !== normalizeText(b.title).trim()) return false;
-  const artistA = normalizeText(a.artist || "").trim();
-  const artistB = normalizeText(b.artist || "").trim();
-  if (artistA && artistB) return artistA === artistB;
-  const wordsA = catalogWords(a);
-  const wordsB = catalogWords(b);
-  if (Math.min(wordsA.size, wordsB.size) < 8) return false;
-  const common = [...wordsA].filter(word => wordsB.has(word)).length;
-  return common / Math.min(wordsA.size, wordsB.size) >= 0.7;
+  return a.title.trim() === b.title.trim();
 }
 
 function catalogVersionScore(song) {
   const changed = localSongs.some(item => item.id === song.id) || published.songs.some(item => item.id === song.id) ||
     edits[song.id] || published.edits[song.id];
-  return (changed ? 1000000 : 0) + (song.lyrics.match(CHORD) || []).length * 100 +
+  return ((song.lyrics.match(CHORD) || []).length ? 10000000 : 0) + (changed ? 1000000 : 0) +
+    Math.min((song.lyrics.match(CHORD) || []).length, 10000) * 100 +
     Math.min(song.lyrics.length, 10000) + (song.artist ? 10 : 0);
 }
 
 function uniqueCatalogSongs(list) {
   const groups = [];
   for (const song of list) {
-    const group = groups.find(items => items.some(item => sameCatalogSong(item, song)) &&
-      !items.some(item => item.artist && song.artist &&
-        normalizeText(item.artist).trim() !== normalizeText(song.artist).trim()));
+    const group = groups.find(items => sameCatalogSong(items[0], song));
     if (group) group.push(song);
     else groups.push([song]);
   }
@@ -849,7 +836,8 @@ function normalizeSchedule(value) {
     availability: value.availability && typeof value.availability === "object" ? value.availability : {},
     assignments: value.assignments && typeof value.assignments === "object" ? value.assignments : {},
     periods: value.periods && typeof value.periods === "object" ? value.periods : {},
-    repertoires: value.repertoires && typeof value.repertoires === "object" ? value.repertoires : {}
+    repertoires: value.repertoires && typeof value.repertoires === "object" ? value.repertoires : {},
+    dateDescriptions: value.dateDescriptions && typeof value.dateDescriptions === "object" ? value.dateDescriptions : {}
   };
 }
 schedule = normalizeSchedule(schedule);
@@ -923,11 +911,27 @@ async function fetchPersonalAccount(name) {
 async function savePersonalProfile(name, next, createOnly, expectedVersion) {
   if (!apiUrl) {
     const account = await fetchPersonalAccount(name);
+    if (account.profile && (next.id !== account.profile.id || next.role !== account.profile.role)) {
+      throw new Error("Somente a administração pode alterar o papel do cadastro.");
+    }
+    if (!account.profile && next.role === "admin") throw new Error("Configure o Apps Script para criar um líder com a senha administrativa.");
     if (!createOnly || !account.profile) { account.profile = next; account.version++; }
     return account;
   }
+  let password;
+  if (createOnly && next.role === "admin") {
+    const capabilityUrl = new URL(apiUrl);
+    capabilityUrl.searchParams.set("action", "capabilities");
+    const capabilityResponse = await fetchPersonal(capabilityUrl.href, { cache: "no-store" });
+    if (!capabilityResponse.ok) throw new Error(`O serviço respondeu ${capabilityResponse.status}.`);
+    const capabilities = await capabilityResponse.json();
+    if (capabilities.error) throw new Error(capabilities.error);
+    if (capabilities.fixedRoles !== true) throw new Error("Atualize e reimplante o Apps Script antes de criar um líder.");
+    password = prompt("Senha administrativa para criar um líder:") || "";
+    if (!password) throw new Error("Informe a senha administrativa para criar um líder.");
+  }
   const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action: "personalProfile", name: personalName(name), profile: next, createOnly, expectedVersion }) });
+    body: JSON.stringify({ action: "personalProfile", name: personalName(name), profile: next, createOnly, expectedVersion, password }) });
   if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
   const result = await response.json();
   if (result.error) throw new Error(result.error);
@@ -1120,10 +1124,12 @@ async function loadSchedule() {
     const result = await response.json();
     if (result.error) throw new Error(result.error);
     scheduleSupportsRepertoires = Object.prototype.hasOwnProperty.call(result, "repertoires");
+    scheduleSupportsDescriptions = Object.prototype.hasOwnProperty.call(result, "dateDescriptions");
     cacheSchedule(normalizeSchedule(result));
     scheduleStatus(scheduleSupportsRepertoires ? "Escala compartilhada atualizada. Alterações exigem conexão." : "Atualize e reimplante o Apps Script antes de salvar repertórios ou perfis com vários vocais.", scheduleSupportsRepertoires ? "success" : "warning");
   } catch (error) {
     scheduleSupportsRepertoires = false;
+    scheduleSupportsDescriptions = false;
     console.error("Falha ao carregar escala compartilhada.", error);
     scheduleStatus(`Sem acesso à escala compartilhada: ${error.message}. Exibindo a última cópia local; alterações não serão enviadas offline.`, "error");
   }
@@ -1308,12 +1314,26 @@ function renderSchedule() {
   list.replaceChildren();
   for (const date of scheduleDates(month)) {
     const row = element("div", "schedule-day");
+    if (date < today()) row.classList.add("is-past");
     const specialDate = schedule.dates.includes(date);
     if (specialDate) row.classList.add("is-special");
     const header = element("div", "schedule-day-header");
     const title = element("strong", "", dateLabel(date));
     header.append(title);
     if (specialDate) header.append(element("span", "date-kind", "Data especial"));
+    if (specialDate && profile?.role === "admin" && !period?.locked) {
+      header.append(button("Editar descrição", "subtle", async event => {
+        if (!scheduleSupportsDescriptions) { notify("Atualize e reimplante o Apps Script para salvar descrições.", "warning"); return; }
+        const description = prompt("Descrição da data especial (até 250 caracteres):", schedule.dateDescriptions[date] || "");
+        if (description === null) return;
+        if (description.length > 250) { notify("A descrição deve ter no máximo 250 caracteres.", "warning"); return; }
+        await runScheduleAction(event.currentTarget, "Salvando descrição…", "Descrição atualizada.",
+          () => saveAdmin(next => {
+            if (description.trim()) next.dateDescriptions[date] = description.trim();
+            else delete next.dateDescriptions[date];
+          }));
+      }));
+    }
     if (isSunday(date)) header.append(button("Repertório", "subtle", () => {
       $("#repertoire-date").value = date;
       repertoireReturnToSchedule = true;
@@ -1324,10 +1344,11 @@ function renderSchedule() {
       header.append(button("Remover data", "subtle", async event => {
         if (!confirm("Remover esta data especial e sua escala?")) return;
         await runScheduleAction(event.currentTarget, "Removendo data…", "Data especial removida.",
-          () => saveAdmin(next => { next.dates = next.dates.filter(item => item !== date); delete next.assignments[date]; }));
+          () => saveAdmin(next => { next.dates = next.dates.filter(item => item !== date); delete next.assignments[date]; delete next.dateDescriptions[date]; }));
       }));
     }
     row.append(header);
+    if (schedule.dateDescriptions[date]) row.append(element("p", "hint", schedule.dateDescriptions[date]));
     const assigned = schedule.assignments[date] || [];
     const team = element("div");
     if (!assigned.length) team.append(element("p", "", "Equipe ainda não definida."));
@@ -1417,6 +1438,7 @@ function renderTeamManagement() {
     const row = element("div", "member-line team-management-row");
     const identity = element("div", "team-person");
     identity.append(element("strong", "", name), element("span", "hint", roles));
+    if (user) identity.append(element("span", "team-state team-state-pending", user.profile.role === "admin" ? "Líder" : "Membro"));
     const state = !user ? adminUsersLoaded ? "Na escala · cadastro não localizado" : "Na escala"
       : !user.active ? "Cadastro inativo"
         : member ? "Na escala" : "Cadastro ativo · fora da escala";
@@ -1557,14 +1579,19 @@ $("#lock-schedule").addEventListener("click", async () => {
 });
 $("#add-date").addEventListener("click", async () => {
   const date = $("#special-date").value;
+  const description = $("#special-date-description").value.trim();
+  if (description && !scheduleSupportsDescriptions) { notify("Atualize e reimplante o Apps Script para salvar descrições.", "warning"); return; }
   const month = $("#schedule-month").value;
   if (!date || !month || !date.startsWith(month)) { notify("Escolha uma data do mês exibido.", "warning"); return; }
   if (schedule.dates.includes(date)) { notify("Essa data especial já está na lista.", "info"); return; }
   if (schedule.periods[month]?.locked) { notify("Reabra a escala antes de alterar datas.", "warning"); return; }
   await runScheduleAction($("#add-date"), "Adicionando data…", "Data especial adicionada.",
     async () => {
-      const result = await saveAdmin(next => { next.dates = [...new Set([...next.dates, date])].sort(); });
-      if (result) $("#special-date").value = "";
+      const result = await saveAdmin(next => {
+        next.dates = [...new Set([...next.dates, date])].sort();
+        if (description) next.dateDescriptions[date] = description;
+      });
+      if (result) { $("#special-date").value = ""; $("#special-date-description").value = ""; }
       return result;
     });
 });

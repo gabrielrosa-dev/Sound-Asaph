@@ -245,6 +245,7 @@ body.stage { background: var(--bg); }
 .schedule-day { border-left: 4px solid var(--teal); transition: transform .18s, box-shadow .18s; }
 .schedule-day:hover { transform: translateY(-2px); box-shadow: 0 12px 32px #302c5612; }
 .schedule-day.is-special { border-left-color: var(--coral); }
+.schedule-day.is-past { opacity: .6; }
 .date-kind { display: inline-flex; align-items: center; min-height: 28px; padding: 4px 10px; border-radius: 999px; background: var(--coral-soft); color: var(--coral); font-size: .74rem; font-weight: 750; }
 .member-chip { background: var(--teal-soft); color: var(--teal); }
 .setlist-number { background: var(--teal-soft); color: var(--teal); }

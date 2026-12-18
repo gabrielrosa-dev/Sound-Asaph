@@ -13,24 +13,22 @@ function functionSource(name) {
   return match[0];
 }
 
-test("catálogo reúne versões semelhantes sem esconder músicas de artistas distintos", () => {
+test("catálogo reúne títulos exatamente iguais e prioriza a versão com cifra", () => {
   const context = {
     CHORD: /\[([A-G](?:#|b)?(?:[^/\]\s]+)?(?:\/[A-G](?:#|b)?)?)\]/g,
     localSongs: [], edits: {}, published: { songs: [], edits: {} }
   };
   vm.createContext(context);
-  vm.runInContext(["normalizeText", "catalogWords", "sameCatalogSong", "catalogVersionScore", "uniqueCatalogSongs"]
+  vm.runInContext(["sameCatalogSong", "catalogVersionScore", "uniqueCatalogSongs"]
     .map(functionSource).join("\n"), context);
-  const lyric = "[C]Primeira palavra seguida por outras palavras diferentes para criar uma amostra";
-  const first = { id: "1", title: "Canção", artist: "", lyrics: lyric };
-  const version = { id: "2", title: "CANÇÃO", artist: "", lyrics: lyric.replace("[C]", "[D]") };
-  const other = { id: "3", title: "Canção", artist: "", lyrics: "Outra história sem qualquer ligação musical aqui neste exemplo distante" };
-  assert.equal(context.uniqueCatalogSongs([first, version, other]).length, 2);
-  const artistA = { ...first, artist: "Artista A" };
-  const artistB = { ...version, artist: "Artista B" };
-  assert.equal(context.uniqueCatalogSongs([artistA, artistB]).length, 2);
-  context.edits["2"] = { title: "CANÇÃO" };
-  assert.equal(context.uniqueCatalogSongs([first, version])[0].id, "2");
+  const first = { id: "1", title: "Canção", artist: "Artista A", lyrics: "Texto sem cifra" };
+  const version = { id: "2", title: "Canção", artist: "Artista B", lyrics: "[C]Texto com cifra" };
+  const other = { id: "3", title: "CANÇÃO", artist: "", lyrics: "[D]Outro título" };
+  context.edits["1"] = { lyrics: first.lyrics };
+  const result = context.uniqueCatalogSongs([first, version, other]);
+  assert.equal(result.length, 2);
+  assert.equal(result[0].id, "2");
+  assert.equal(result[1].id, "3");
 });
 
 test("cifras destacam seções reconhecidas sem confundir [Final] com acorde", () => {

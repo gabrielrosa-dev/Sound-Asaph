@@ -14,6 +14,9 @@ var VOCALS = ["Melodia", "Contralto", "Tenor"];
 
 function doGet(event) {
   try {
+    if (event && event.parameter && event.parameter.action === "capabilities") {
+      return respond_({ fixedRoles: true });
+    }
     if (event && event.parameter && event.parameter.action === "personalRepertoire") {
       var lock = LockService.getScriptLock();
       try {
@@ -92,6 +95,12 @@ function doPost(event) {
       if (body.expectedVersion !== schedule.version) throw new Error("A escala mudou em outro aparelho. Atualize e tente novamente.");
       var version = schedule.version;
       if (body.schedule && body.schedule.repertoires === undefined) body.schedule.repertoires = schedule.repertoires;
+      if (body.schedule && body.schedule.dateDescriptions === undefined) {
+        body.schedule.dateDescriptions = {};
+        cleanDates_(body.schedule.dates).forEach(function (date) {
+          if (schedule.dateDescriptions[date]) body.schedule.dateDescriptions[date] = schedule.dateDescriptions[date];
+        });
+      }
       schedule = sanitize_(body.schedule);
       schedule.version = version;
     } else {
@@ -165,6 +174,14 @@ function sanitize_(input) {
     }
   });
   var repertoires = {};
+  var specialDates = cleanDates_(input.dates);
+  var dateDescriptions = {};
+  if (input.dateDescriptions !== undefined && (!input.dateDescriptions || typeof input.dateDescriptions !== "object" || Array.isArray(input.dateDescriptions))) throw new Error("Descrições de datas inválidas.");
+  Object.keys(input.dateDescriptions || {}).forEach(function (date) {
+    var description = input.dateDescriptions[date];
+    if (specialDates.indexOf(date) < 0 || typeof description !== "string" || description.length > 250) throw new Error("Descrição de data inválida.");
+    if (description.trim()) dateDescriptions[date] = description.trim();
+  });
   if (input.repertoires !== undefined && (!input.repertoires || typeof input.repertoires !== "object" || Array.isArray(input.repertoires))) throw new Error("Repertórios inválidos.");
   Object.keys(input.repertoires || {}).forEach(function (date) {
     var repertoire = input.repertoires[date];
@@ -185,7 +202,7 @@ function sanitize_(input) {
     repertoires[date] = clean;
   });
   return { version: Number.isSafeInteger(input.version) && input.version >= 0 ? input.version : 0,
-    members: members, dates: cleanDates_(input.dates), availability: availability, assignments: assignments, periods: periods, repertoires: repertoires };
+    members: members, dates: specialDates, availability: availability, assignments: assignments, periods: periods, repertoires: repertoires, dateDescriptions: dateDescriptions };
 }
 function personalName_(name) {
   if (typeof name !== "string") throw new Error("Nome de acesso inválido.");
@@ -267,7 +284,12 @@ function updatePersonalRepertoire_(body) {
     }
     if (body.createOnly && account.profile) return account;
     if (!body.createOnly && body.expectedVersion !== account.version) throw new Error("O perfil mudou em outro aparelho. Atualize e tente novamente.");
-    account.profile = cleanPersonalProfile_(body.profile, key);
+    var nextProfile = cleanPersonalProfile_(body.profile, key);
+    if (account.profile && (nextProfile.id !== account.profile.id || nextProfile.role !== account.profile.role)) {
+      throw new Error("Somente a administração pode alterar o papel do cadastro.");
+    }
+    if (!account.profile && nextProfile.role === "admin") requireAdminPassword_(body.password);
+    account.profile = nextProfile;
   } else {
     var day = account.repertoires[body.date] || { morning: [], evening: [] };
     var entries = day[body.session];
@@ -359,6 +381,7 @@ function renamePersonalAccount_(body) {
   if (body.expectedVersion !== account.version) throw new Error("O perfil mudou em outro aparelho. Atualize e tente novamente.");
   if (accounts.some(function (item) { return item.name === newKey; })) throw new Error("Já existe um cadastro ou repertório com esse nome.");
   var currentProfile = cleanPersonalProfile_(account.profile, oldKey);
+  if (!body.profile || body.profile.role !== currentProfile.role) throw new Error("Somente a administração pode alterar o papel do cadastro.");
   var profile = cleanPersonalProfile_({
     id: currentProfile.id,
     name: body.name,
