@@ -80,7 +80,7 @@ function service(initialFiles = {}, initialSheetRows = []) {
 
 test("Apps Script declara suporte a papéis fixos", () => {
   const api = service();
-  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, sharedPlanning: true });
+  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, sharedPlanning: true, rehearsalPlanning: true });
 });
 
 test("líder único migra administradores e protege nomeações, conta e senha", () => {
@@ -236,6 +236,7 @@ test("descrições das datas especiais sobrevivem a gravações de clientes anti
   const initial = api.get();
   initial.dates.push("2026-12-24");
   initial.dateDescriptions["2026-12-24"] = "Culto especial";
+  initial.rehearsalTimes["2026-12-24"] = { morning: "08:30", evening: "" };
   const saved = api.post({ action: "save", password: "test-secret", expectedVersion: initial.version, schedule: initial });
   assert.equal(saved.dateDescriptions["2026-12-24"], "Culto especial");
   delete saved.dateDescriptions;
@@ -307,6 +308,7 @@ test("admin autentica edição e desativação, preservando o repertório pessoa
   api.post({ action: "register", member: profile });
   const initialSchedule = api.get();
   initialSchedule.dates.push("2026-12-13");
+  initialSchedule.rehearsalTimes["2026-12-13"] = { morning: "08:30", evening: "17:20" };
   initialSchedule.periods["2026-12"] = { start: "2026-12-01", end: "2026-12-31", locked: false };
   initialSchedule.availability[profile.id] = ["2026-12-13"];
   initialSchedule.assignments["2026-12-13"] = [profile.id];
@@ -415,6 +417,7 @@ test("votação só altera datas válidas durante o período aberto", () => {
   const initial = api.post({ action: "register", member: { id: "one", name: "Pessoa.Um", instruments: [], vocal: "Tenor" } });
   initial.periods["2026-12"] = { start: "2026-12-01", end: "2026-12-05", locked: false };
   initial.dates.push("2026-12-03");
+  initial.rehearsalTimes["2026-12-03"] = { morning: "08:30", evening: "" };
   api.post({ action: "save", password: "test-secret", expectedVersion: initial.version, schedule: initial });
   assert.match(api.post({ action: "availability", memberId: "one", date: "2026-12-02", available: true }).error, /não cadastrada/);
   const voted = api.post({ action: "availability", memberId: "one", date: "2026-12-03", available: true });
@@ -445,6 +448,7 @@ function planningFixture() {
       { id: "two", name: "Pessoa.Dois", instruments: ["Baixo"], vocals: [] }
     ],
     dates: ["2026-12-03"],
+    rehearsalTimes: { "2026-12-03": { morning: "08:30", evening: "17:20" } },
     periods: {
       "2026-12": { start: "2026-12-01", end: "2026-12-05", locked: false, votingClosed: false },
       "2027-01": { start: "2026-12-01", end: "2026-12-05", locked: true }
@@ -682,4 +686,65 @@ test("salvamento de cliente antigo a partir de visão pública preserva repertó
   const saved = api.post({ action: "save", ...manager, expectedVersion: old.version, schedule: old });
   assert.deepEqual(saved.repertoires["2026-12-06"].morning, [privateEntry]);
   assert.deepEqual(api.post({ action: "adminGetPlanning", ...manager }).repertoires["2026-12-06"].morning, [privateEntry]);
+});
+
+test("datas especiais exigem horário, preservam turnos antigos e rejeitam voto no turno desativado", () => {
+  const { api, manager } = planningService(planningFixture());
+  let full = api.post({ action: "adminGetPlanning", ...manager });
+  const save = schedule => api.post({ action: "save", ...manager, expectedVersion: schedule.version, schedule });
+  full.dates.push("2026-12-04");
+  assert.match(save(full).error, /horário/i);
+  full.rehearsalTimes["2026-12-04"] = { morning: "25:00", evening: "" };
+  assert.match(save(full).error, /inválido/i);
+  full.rehearsalTimes["2026-12-04"] = { morning: "09:15", evening: "" };
+  full = save(full);
+  assert.deepEqual(full.rehearsalTimes["2026-12-04"], { morning: "09:15", evening: "" });
+  assert.match(api.post({ action: "availabilitySession", memberId: "one", date: "2026-12-04",
+    session: "evening", available: true }).error, /não está ativo/);
+  delete full.rehearsalTimes;
+  full = save(full);
+  assert.deepEqual(full.rehearsalTimes["2026-12-04"], { morning: "09:15", evening: "" });
+});
+
+test("quinto domingo permite apenas voto da manhã e exige equipes iguais ao publicar, exceto em data especial", () => {
+  const fixture = planningFixture();
+  fixture.periods["2026-11"] = { start: "2026-12-01", end: "2026-12-05", locked: false, votingClosed: false };
+  fixture.occupations["2026-11-29"] = {
+    morning: [{ memberId: "one", instrument: "Flauta", vocal: "Melodia" }],
+    evening: [{ memberId: "two", instrument: "Baixo", vocal: "" }]
+  };
+  const { api, manager } = planningService(fixture);
+  const vote = session => api.post({ action: "availabilitySession", memberId: "one", date: "2026-11-29", session, available: true });
+  assert.match(vote("evening").error, /somente na manhã/);
+  assert.ok(!vote("morning").error);
+  let full = api.post({ action: "adminGetPlanning", ...manager });
+  const save = schedule => api.post({ action: "save", ...manager, expectedVersion: schedule.version, schedule });
+  full.periods["2026-11"].votingClosed = true;
+  full.periods["2026-11"].locked = true;
+  assert.match(save(full).error, /Unifique/);
+  full.occupations["2026-11-29"].evening = structuredClone(full.occupations["2026-11-29"].morning);
+  full = save(full);
+  assert.equal(full.periods["2026-11"].locked, true);
+  full.periods["2026-11"].locked = false;
+  full.periods["2026-11"].votingClosed = false;
+  full.dates.push("2026-11-29");
+  full.rehearsalTimes["2026-11-29"] = { morning: "", evening: "18:00" };
+  full = save(full);
+  assert.ok(!vote("evening").error);
+  assert.match(vote("morning").error, /não está ativo/);
+});
+
+test("datas especiais antigas sem horário permanecem, mas precisam ser revisadas antes de publicar", () => {
+  const fixture = planningFixture();
+  delete fixture.rehearsalTimes;
+  const { api, manager } = planningService(fixture);
+  let full = api.post({ action: "adminGetPlanning", ...manager });
+  const save = schedule => api.post({ action: "save", ...manager, expectedVersion: schedule.version, schedule });
+  full.periods["2026-12"].votingClosed = true;
+  full = save(full);
+  full.periods["2026-12"].locked = true;
+  assert.match(save(full).error, /horários de todas as datas especiais/);
+  full.rehearsalTimes["2026-12-03"] = { morning: "08:30", evening: "" };
+  full = save(full);
+  assert.equal(full.periods["2026-12"].locked, true);
 });

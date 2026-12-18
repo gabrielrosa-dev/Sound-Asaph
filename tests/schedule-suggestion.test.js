@@ -41,6 +41,7 @@ function fixture(availability = {}) {
         { id: "bia", name: "Bia.Souza", instruments: ["Teclado"], vocals: ["Tenor"] }
       ],
       dates: ["2026-12-24"],
+      rehearsalTimes: {},
       availability,
       availabilityBySession: Object.fromEntries(Object.entries(availability).map(([id, dates]) =>
         [id, { morning: dates, evening: [] }])),
@@ -55,6 +56,9 @@ function fixture(availability = {}) {
   vm.createContext(context);
   vm.runInContext([
     functionSource("scheduleDates"),
+    functionSource("isSunday"),
+    functionSource("isFifthSunday"),
+    functionSource("sessionEnabled"),
     functionSource("memberRoles"),
     functionSource("rolePriority"),
     functionSource("createScheduleSuggestion"),
@@ -89,6 +93,50 @@ test("sugestão usa votos por turno e pode combinar um instrumento e um vocal", 
     JSON.stringify([{ memberId: "ana", instrument: "Violão", vocal: "Melodia" }]));
   assert.equal(JSON.stringify(result.occupations["2026-12-20"].evening),
     JSON.stringify([{ memberId: "bia", instrument: "Teclado", vocal: "Tenor" }]));
+});
+
+test("quinto domingo usa voto e equipe da manhã nos dois turnos, salvo quando é especial", () => {
+  const context = fixture();
+  context.schedule.dates = [];
+  context.schedule.availabilityBySession = {
+    ana: { morning: ["2026-11-29"], evening: [] },
+    bia: { morning: [], evening: ["2026-11-29"] }
+  };
+  context.today = () => "2026-11-01";
+  let result = context.createScheduleSuggestion("2026-11");
+  assert.equal(JSON.stringify(result.occupations["2026-11-29"].morning),
+    JSON.stringify([{ memberId: "ana", instrument: "Violão", vocal: "Melodia" }]));
+  assert.equal(JSON.stringify(result.occupations["2026-11-29"].evening), JSON.stringify(result.occupations["2026-11-29"].morning));
+  context.schedule.dates = ["2026-11-29"];
+  context.schedule.rehearsalTimes["2026-11-29"] = { morning: "", evening: "18:00" };
+  result = context.createScheduleSuggestion("2026-11");
+  assert.equal(result.occupations["2026-11-29"].morning.length, 0);
+  assert.equal(result.occupations["2026-11-29"].evening[0].memberId, "bia");
+});
+
+test("horários por domingo e datas especiais alimentam mensagens separadas", () => {
+  const context = fixture();
+  context.schedule.dates = ["2026-11-26"];
+  context.schedule.rehearsalTimes = { "2026-11-26": { morning: "", evening: "19:15" } };
+  context.schedule.dateDescriptions = { "2026-11-26": "Especial" };
+  context.schedule.occupations = {
+    "2026-11-01": { morning: [{ memberId: "ana", instrument: "Violão", vocal: "" }], evening: [{ memberId: "bia", instrument: "Teclado", vocal: "" }] }
+  };
+  context.schedule.sharedSongs = {};
+  context.schedule.songLinks = {};
+  context.songs = [];
+  vm.runInContext([functionSource("rehearsalTime"), functionSource("scheduleMessage")].join("\n"), context);
+  assert.deepEqual(["01", "08", "15", "22", "29"].map(day => context.rehearsalTime(`2026-11-${day}`, "morning")),
+    ["08:30", "08:30", "08:30", "08:30", "08:30"]);
+  assert.deepEqual(["01", "08", "15", "22", "29"].map(day => context.rehearsalTime(`2026-11-${day}`, "evening")),
+    ["11:20", "17:20", "11:20", "17:20", "08:30"]);
+  const morning = context.scheduleMessage("2026-11", "morning");
+  const evening = context.scheduleMessage("2026-11", "evening");
+  assert.match(morning, /Ana\.Silva/);
+  assert.doesNotMatch(morning, /Bia\.Souza|Especial/);
+  assert.match(evening, /Bia\.Souza/);
+  assert.doesNotMatch(evening, /Ana\.Silva/);
+  assert.match(evening, /Especial\*\n🕒 Ensaio: 19:15/);
 });
 
 test("prévia sem disponibilidade explica por que não há escala e impede aplicar", () => {
@@ -171,7 +219,7 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   const context = {
     profile: { id: "ana", role: "admin" },
     schedule: {
-      periods: {}, dates: ["2026-12-24"], dateDescriptions: { "2026-12-24": "Culto especial" },
+      periods: {}, dates: ["2026-12-24"], dateDescriptions: { "2026-12-24": "Culto especial" }, rehearsalTimes: {},
       members: [{ id: "ana", name: "Ana.Silva", instruments: ["Teclado"], vocals: [] }],
       assignments: { "2026-12-24": ["ana"] }, availability: {}, availabilityBySession: {}
     },
@@ -183,6 +231,9 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
     dateLabel: date => date,
     isSunday: date => date === "2026-12-20",
     isManager: () => true,
+    isFifthSunday: () => false,
+    sessionEnabled: () => true,
+    rehearsalTime: () => "08:30",
     periodOpen: () => true,
     memberRoles: member => member.instruments,
     renderTurnTeam: () => element("div", "", "Ana.Silva · Teclado"),
@@ -203,27 +254,28 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   const list = nodes["#schedule-dates"];
   const [sunday, special] = list.children;
   const toggle = special.children[0].children[0];
-  const details = special.children[1];
+  const details = special.children.find(child => child.className === "schedule-day-details");
+  const votes = special.children.find(child => child.className === "schedule-votes");
   assert.equal(toggle.children[0].children[1].textContent, "Culto especial");
   assert.equal(toggle.attributes["aria-controls"], details.id);
   assert.equal(toggle.attributes["aria-expanded"], "false");
   assert.equal(details.hidden, true);
   assert.equal(details.children[1].textContent, "Ana.Silva · Teclado");
   assert.equal(sunday.children[0].children[1].textContent, "Repertório");
-  assert.equal(special.children[2].children[0].children[0].type, "checkbox");
+  assert.equal(votes.children[0].children[0].type, "checkbox");
 
   toggle.click();
   assert.equal(details.hidden, false);
   assert.equal(toggle.attributes["aria-expanded"], "true");
-  special.listeners.click({ target: special.children[2].children[0].children[0] });
+  special.listeners.click({ target: votes.children[0].children[0] });
   assert.equal(details.hidden, false);
   special.listeners.click({ target: { closest: selector => selector.includes(".schedule-day-details") ? details : null } });
   assert.equal(details.hidden, false);
   context.renderSchedule();
   const rerendered = list.children[1];
-  assert.equal(rerendered.children[1].hidden, false);
+  assert.equal(rerendered.children.find(child => child.className === "schedule-day-details").hidden, false);
   rerendered.listeners.click({ target: rerendered });
-  assert.equal(rerendered.children[1].hidden, true);
+  assert.equal(rerendered.children.find(child => child.className === "schedule-day-details").hidden, true);
   assert.equal(rerendered.children[0].children[0].attributes["aria-expanded"], "false");
 });
 

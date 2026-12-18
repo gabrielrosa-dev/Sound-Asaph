@@ -16,7 +16,7 @@ function doGet(event) {
   try {
     if (event && event.parameter && event.parameter.action === "capabilities") {
       var props = PropertiesService.getScriptProperties();
-      return respond_({ fixedRoles: true, uniqueLeader: !!(props.getProperty("LEADER_ID") || props.getProperty("LEADER_NAME")), sharedPlanning: true });
+      return respond_({ fixedRoles: true, uniqueLeader: !!(props.getProperty("LEADER_ID") || props.getProperty("LEADER_NAME")), sharedPlanning: true, rehearsalPlanning: true });
     }
     if (event && event.parameter && event.parameter.action === "audioFile") {
       return respond_({ id: findAudioFile_(event.parameter.path) });
@@ -131,6 +131,11 @@ function doPost(event) {
       if (!period || period.locked || period.votingClosed || now < period.start || now > period.end) throw new Error("O período de votação está fechado.");
       var day = new Date(body.date + "T12:00:00Z").getUTCDay();
       if (day !== 0 && schedule.dates.indexOf(body.date) < 0) throw new Error("Data não cadastrada.");
+      if (body.action === "availabilitySession" && body.available) {
+        var specialTimes = schedule.rehearsalTimes[body.date];
+        if (schedule.dates.indexOf(body.date) >= 0 && specialTimes && !specialTimes[body.session]) throw new Error("Este turno não está ativo na data especial.");
+        if (schedule.dates.indexOf(body.date) < 0 && fifthSunday_(body.date) && body.session === "evening") throw new Error("No quinto domingo, vote somente na manhã para os dois turnos.");
+      }
       var sessionVotes = body.action === "availabilitySession" ?
         (schedule.availabilityBySession[body.memberId] || { morning: [], evening: [] }) : null;
       var dates = sessionVotes ? sessionVotes[body.session] : (schedule.availability[body.memberId] || []);
@@ -182,6 +187,12 @@ function doPost(event) {
         ["availabilityBySession", "occupations", "sharedSongs", "songLinks"].forEach(function (field) {
           if (body.schedule[field] === undefined) body.schedule[field] = schedule[field];
         });
+        if (body.schedule.rehearsalTimes === undefined) {
+          body.schedule.rehearsalTimes = {};
+          cleanDates_(body.schedule.dates).forEach(function (date) {
+            if (schedule.rehearsalTimes[date]) body.schedule.rehearsalTimes[date] = schedule.rehearsalTimes[date];
+          });
+        }
         Object.keys(body.schedule.periods || {}).forEach(function (month) {
           var next = body.schedule.periods[month];
           var previous = schedule.periods[month];
@@ -202,7 +213,27 @@ function doPost(event) {
           if (schedule.dateDescriptions[date]) body.schedule.dateDescriptions[date] = schedule.dateDescriptions[date];
         });
       }
+      var previousSchedule = schedule;
       schedule = sanitize_(body.schedule);
+      schedule.dates.forEach(function (date) {
+        if (previousSchedule.dates.indexOf(date) < 0 && !schedule.rehearsalTimes[date]) {
+          throw new Error("Informe o horário de pelo menos um turno da data especial.");
+        }
+      });
+      Object.keys(schedule.periods).forEach(function (month) {
+        var previous = previousSchedule.periods[month];
+        if (schedule.periods[month].locked && !(previous && previous.locked)) {
+          if (schedule.dates.some(function (date) { return date.slice(0, 7) === month && !schedule.rehearsalTimes[date]; })) {
+            throw new Error("Informe os horários de todas as datas especiais antes de publicar.");
+          }
+          Object.keys(schedule.occupations).forEach(function (date) {
+            if (date.slice(0, 7) === month && schedule.dates.indexOf(date) < 0 && fifthSunday_(date) &&
+                !sameTeam_(schedule.occupations[date].morning, schedule.occupations[date].evening)) {
+              throw new Error("Unifique as equipes do quinto domingo antes de publicar.");
+            }
+          });
+        }
+      });
       schedule.version = version;
       managerResponse = true;
     } else {
@@ -321,9 +352,16 @@ function removeDates_(schedule, dates) {
       }
     });
   });
-  ["assignments", "occupations", "sharedSongs"].forEach(function (field) {
+  ["assignments", "occupations", "sharedSongs", "rehearsalTimes"].forEach(function (field) {
     dates.forEach(function (date) { if (schedule[field]) delete schedule[field][date]; });
   });
+}
+function fifthSunday_(date) {
+  return validDate_(date) && new Date(date + "T12:00:00Z").getUTCDay() === 0 && Number(date.slice(8, 10)) >= 29;
+}
+function sameTeam_(first, second) {
+  function sorted(entries) { return entries.slice().sort(function (a, b) { return a.memberId.localeCompare(b.memberId); }); }
+  return JSON.stringify(sorted(first)) === JSON.stringify(sorted(second));
 }
 function sanitize_(input) {
   if (!input || typeof input !== "object") throw new Error("Escala inválida.");
@@ -421,6 +459,19 @@ function sanitize_(input) {
   });
   var repertoires = {};
   var specialDates = cleanDates_(input.dates);
+  var rehearsalTimes = {};
+  Object.keys(objectMap_(input.rehearsalTimes, "Horários de ensaio")).forEach(function (date) {
+    if (specialDates.indexOf(date) < 0) throw new Error("Horário de ensaio de data não cadastrada.");
+    var times = objectMap_(input.rehearsalTimes[date], "Horários de ensaio");
+    var clean = {};
+    ["morning", "evening"].forEach(function (session) {
+      var value = times[session] === undefined ? "" : times[session];
+      if (typeof value !== "string" || (value && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))) throw new Error("Horário de ensaio inválido.");
+      clean[session] = value;
+    });
+    if (!clean.morning && !clean.evening) throw new Error("Informe o horário de pelo menos um turno da data especial.");
+    rehearsalTimes[date] = clean;
+  });
   var dateDescriptions = {};
   if (input.dateDescriptions !== undefined && (!input.dateDescriptions || typeof input.dateDescriptions !== "object" || Array.isArray(input.dateDescriptions))) throw new Error("Descrições de datas inválidas.");
   Object.keys(input.dateDescriptions || {}).forEach(function (date) {
@@ -450,7 +501,7 @@ function sanitize_(input) {
   return { version: Number.isSafeInteger(input.version) && input.version >= 0 ? input.version : 0,
     members: members, dates: specialDates, availability: availability, availabilityBySession: availabilityBySession,
     assignments: assignments, occupations: occupations, sharedSongs: sharedSongs, songLinks: songLinks,
-    periods: periods, repertoires: repertoires, dateDescriptions: dateDescriptions };
+    periods: periods, repertoires: repertoires, dateDescriptions: dateDescriptions, rehearsalTimes: rehearsalTimes };
 }
 function personalName_(name) {
   if (typeof name !== "string") throw new Error("Nome de acesso inválido.");

@@ -98,6 +98,7 @@ test("repertório compartilhado oculta rascunho dos membros e mostra sua funçã
     button: (text, className) => node("button", className, text),
     profile: { id: "ana" },
     isManager: () => false,
+    sessionEnabled: () => true,
     songs: [{ id: "song", title: "Canção" }],
     schedule: {
       periods: { "2026-12": { locked: false } },

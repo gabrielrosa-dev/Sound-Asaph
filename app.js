@@ -21,7 +21,7 @@ const CHORD = /\[([A-G](?:#|b)?(?:[^/\]\s]+)?(?:\/[A-G](?:#|b)?)?)\]/g;
 const KEY = /^[A-G](?:#|b)?(?:m|min|maj|sus|dim|aug)?$/;
 const apiUrl = (window.SOUND_ASAPH_CONFIG || {}).scheduleApiUrl || "";
 const driveAudioEnabled = (window.SOUND_ASAPH_CONFIG || {}).driveAudioEnabled === true;
-const emptySchedule = () => ({ version: 0, members: [], dates: [], availability: {}, availabilityBySession: {}, assignments: {}, occupations: {}, sharedSongs: {}, songLinks: {}, periods: {}, repertoires: {}, dateDescriptions: {} });
+const emptySchedule = () => ({ version: 0, members: [], dates: [], availability: {}, availabilityBySession: {}, assignments: {}, occupations: {}, sharedSongs: {}, songLinks: {}, periods: {}, repertoires: {}, dateDescriptions: {}, rehearsalTimes: {} });
 
 let profile = readStored(KEYS.profile, null);
 let localSongs = readStored(KEYS.local, []);
@@ -620,7 +620,7 @@ function renderSharedProgram(date, session) {
   const list = $("#shared-program-list");
   list.replaceChildren();
   const published = schedule.periods[date.slice(0, 7)]?.locked === true;
-  container.hidden = !published && !isManager();
+  container.hidden = (!published && !isManager()) || !sessionEnabled(date, session);
   if (container.hidden) return;
   const role = (schedule.occupations[date]?.[session] || []).find(item => item.memberId === profile?.id);
   const occupation = role ? [role.instrument, role.vocal].filter(Boolean).join(" + ") : "Não escalado neste turno";
@@ -974,7 +974,8 @@ function normalizeSchedule(value) {
     songLinks: value.songLinks && typeof value.songLinks === "object" ? value.songLinks : {},
     periods: value.periods && typeof value.periods === "object" ? value.periods : {},
     repertoires: value.repertoires && typeof value.repertoires === "object" ? value.repertoires : {},
-    dateDescriptions: value.dateDescriptions && typeof value.dateDescriptions === "object" ? value.dateDescriptions : {}
+    dateDescriptions: value.dateDescriptions && typeof value.dateDescriptions === "object" ? value.dateDescriptions : {},
+    rehearsalTimes: value.rehearsalTimes && typeof value.rehearsalTimes === "object" ? value.rehearsalTimes : {}
   };
 }
 schedule = normalizeSchedule(schedule);
@@ -1207,7 +1208,23 @@ function scheduleDates(month) {
 }
 function dateLabel(date) {
   const [year, month, day] = date.split("-").map(Number);
-  return new Date(year, month - 1, day, 12).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" });
+  const parsed = new Date(year, month - 1, day, 12);
+  const label = parsed.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" });
+  return parsed.getDay() === 0 ? `${Math.ceil(day / 7)}º ${label}` : label;
+}
+function isFifthSunday(date) {
+  return isSunday(date) && Number(date.slice(8, 10)) >= 29 && !schedule.dates.includes(date);
+}
+function rehearsalTime(date, session) {
+  if (schedule.dates.includes(date)) return schedule.rehearsalTimes?.[date]?.[session];
+  if (!isSunday(date)) return undefined;
+  const ordinal = Math.ceil(Number(date.slice(8, 10)) / 7);
+  return session === "morning" || ordinal === 5 ? "08:30" : ordinal % 2 ? "11:20" : "17:20";
+}
+function sessionEnabled(date, session) {
+  if (!schedule.dates.includes(date)) return true;
+  const times = schedule.rehearsalTimes?.[date];
+  return !times || !!times[session];
 }
 function memberRoles(member) {
   if (Array.isArray(member.instruments)) {
@@ -1277,8 +1294,9 @@ async function loadSchedule() {
     scheduleSupportsRepertoires = Object.prototype.hasOwnProperty.call(result, "repertoires");
     scheduleSupportsDescriptions = Object.prototype.hasOwnProperty.call(result, "dateDescriptions");
     scheduleSupportsPlanning = Object.prototype.hasOwnProperty.call(result, "occupations") &&
-      Object.prototype.hasOwnProperty.call(result, "availabilityBySession");
-    if (!scheduleSupportsPlanning) throw new Error("Atualize e reimplante o Apps Script para usar a votação por turnos.");
+      Object.prototype.hasOwnProperty.call(result, "availabilityBySession") &&
+      Object.prototype.hasOwnProperty.call(result, "rehearsalTimes");
+    if (!scheduleSupportsPlanning) throw new Error("Atualize e reimplante o Apps Script para usar os horários de ensaio.");
     cacheSchedule(normalizeSchedule(result));
     schedulePlanningActor = manager ? actorId : "";
     scheduleStatus(scheduleSupportsRepertoires ? "Escala compartilhada atualizada. Alterações exigem conexão." : "Atualize e reimplante o Apps Script antes de salvar repertórios ou perfis com vários vocais.", scheduleSupportsRepertoires ? "success" : "warning");
@@ -1409,6 +1427,11 @@ function createScheduleSuggestion(month) {
   for (const date of dates) {
     occupations[date] = {};
     for (const session of ["morning", "evening"]) {
+      if (!sessionEnabled(date, session)) { occupations[date][session] = []; continue; }
+      if (session === "evening" && isFifthSunday(date)) {
+        occupations[date][session] = occupations[date].morning.map(item => ({ ...item }));
+        continue;
+      }
       const candidates = schedule.members.filter(member =>
         (schedule.availabilityBySession[member.id]?.[session] || []).includes(date));
       const selected = new Map();
@@ -1503,6 +1526,7 @@ function updateDateAssignments(next, date) {
 function renderTurnTeam(date, session, members, editable) {
   const section = element("section", "schedule-turn");
   section.append(element("h4", "", session === "morning" ? "☀ Manhã" : "☾ Noite"));
+  section.append(element("p", "hint", `Ensaio: ${rehearsalTime(date, session) || "horário não informado"}`));
   const entries = schedule.occupations[date]?.[session] || [];
   const list = element("div", "occupation-list");
   for (const role of [...INSTRUMENTS, ...VOCALS]) {
@@ -1516,8 +1540,9 @@ function renderTurnTeam(date, session, members, editable) {
   }
   section.append(list);
   if (editable) {
+    const voteSession = isFifthSunday(date) ? "morning" : session;
     const available = schedule.members.filter(member =>
-      (schedule.availabilityBySession[member.id]?.[session] || []).includes(date));
+      (schedule.availabilityBySession[member.id]?.[voteSession] || []).includes(date));
     section.append(element("p", "hint", `Votaram disponíveis: ${available.map(member => member.name).join(", ") || "ninguém"}.`));
     const editor = element("details", "occupation-editor");
     const editorKey = `${date}:${session}`;
@@ -1547,6 +1572,10 @@ function renderTurnTeam(date, session, members, editable) {
           const day = next.occupations[date] || { morning: [], evening: [] };
           day[session] = (day[session] || []).filter(item => item.memberId !== member.id);
           if (instrumentValue || vocalValue) day[session].push({ memberId: member.id, instrument: instrumentValue, vocal: vocalValue });
+          if (isFifthSunday(date)) {
+            const other = session === "morning" ? "evening" : "morning";
+            day[other] = day[session].map(item => ({ ...item }));
+          }
           next.occupations[date] = day;
           updateDateAssignments(next, date);
         });
@@ -1674,19 +1703,66 @@ function renderSchedule() {
       header.append(button("Remover data", "subtle", async event => {
         if (!confirm("Remover esta data especial e sua escala?")) return;
         await runScheduleAction(event.currentTarget, "Removendo data…", "Data especial removida.",
-          () => saveAdmin(next => { next.dates = next.dates.filter(item => item !== date); delete next.assignments[date]; delete next.dateDescriptions[date]; }));
+          () => saveAdmin(next => {
+            next.dates = next.dates.filter(item => item !== date);
+            if (isSunday(date)) updateDateAssignments(next, date); else delete next.assignments[date];
+            delete next.dateDescriptions[date]; delete next.rehearsalTimes[date];
+          }));
       }));
     }
     row.append(header);
+    if (specialDate && isManager() && !period?.locked) {
+      const editor = element("details", "special-time-editor");
+      editor.append(element("summary", "", "Definir horários de ensaio"));
+      editor.append(element("p", "hint", "Preencha ao menos um horário. Um turno vazio fica desativado; seus dados anteriores são preservados."));
+      const inputs = {};
+      for (const [session, label] of [["morning", "Manhã"], ["evening", "Noite"]]) {
+        const field = element("label", "", `${label} `);
+        const input = document.createElement("input");
+        input.type = "time";
+        input.value = schedule.rehearsalTimes?.[date]?.[session] || "";
+        input.setAttribute("aria-label", `Ensaio ${label.toLowerCase()} em ${dateLabel(date)}`);
+        field.append(input);
+        inputs[session] = input;
+        editor.append(field);
+      }
+      editor.append(button("Salvar horários", "subtle", async event => {
+        const times = { morning: inputs.morning.value, evening: inputs.evening.value };
+        if (!times.morning && !times.evening) { notify("Informe o horário de pelo menos um turno.", "warning"); return; }
+        await runScheduleAction(event.currentTarget, "Salvando horários…", "Horários salvos.",
+          () => saveAdmin(next => { next.rehearsalTimes[date] = times; }));
+      }));
+      row.append(editor);
+    }
+    if (specialDate && !schedule.rehearsalTimes?.[date]) row.append(element("p", "hint", "Horários de ensaio ainda não informados."));
+    const needsUnification = isFifthSunday(date) && schedule.occupations[date] &&
+      !sameOccupations(schedule.occupations[date].morning, schedule.occupations[date].evening);
+    if (isFifthSunday(date)) {
+      row.append(element("p", "hint", "Quinto domingo: ensaio às 08:30 e mesma equipe nos dois turnos; vote somente na manhã."));
+      if (isManager() && !period?.locked && schedule.occupations[date]) {
+        if (needsUnification) row.append(element("p", "hint", "As equipes anteriores são diferentes. Unifique antes de editar ou publicar."));
+        row.append(button("Usar equipe da manhã nos dois turnos", "subtle", async event => {
+          if (needsUnification && !confirm("Substituir a equipe da noite pela equipe da manhã neste quinto domingo?")) return;
+          await runScheduleAction(event.currentTarget, "Unificando equipe…", "Equipe unificada.",
+            () => saveAdmin(next => {
+              next.occupations[date].evening = (next.occupations[date].morning || []).map(item => ({ ...item }));
+              updateDateAssignments(next, date);
+            }));
+        }));
+      }
+    }
     if (canView) {
       details.append(element("strong", "schedule-team-heading", "Ocupações"));
-      for (const session of ["morning", "evening"]) details.append(renderTurnTeam(date, session, members, isManager() && !period?.locked));
+      for (const session of ["morning", "evening"]) {
+        if (sessionEnabled(date, session)) details.append(renderTurnTeam(date, session, members, isManager() && !period?.locked && !needsUnification));
+      }
     }
     row.append(details);
     const votingOpen = periodOpen(month);
     const datePassed = date < today();
     const votes = element("div", "schedule-votes");
     for (const [session, label] of [["morning", "Manhã"], ["evening", "Noite"]]) {
+      if (!sessionEnabled(date, session) || (session === "evening" && isFifthSunday(date))) continue;
       const availability = element("label", "choices");
       const input = document.createElement("input");
       input.type = "checkbox";
@@ -1700,14 +1776,14 @@ function renderSchedule() {
         if (!updated) renderSchedule();
         else notify("Disponibilidade atualizada.", apiUrl ? "success" : "warning");
       });
-      availability.append(input, document.createTextNode(label));
+      availability.append(input, document.createTextNode(`${label} · ensaio ${rehearsalTime(date, session) || "a definir"}`));
       votes.append(availability);
     }
     row.append(votes);
     if (!votingOpen || datePassed) row.append(element("p", "hint", datePassed ? "Data já passou" : "Votação fechada"));
     if (!canView) row.append(element("p", "hint", "Ocupações e músicas aparecem após a publicação da escala."));
     row.addEventListener("click", event => {
-      if (!event.target.closest("button, input, select, label, a, .schedule-day-details")) toggle.click();
+      if (!event.target.closest("button, input, select, label, a, .schedule-day-details, .special-time-editor")) toggle.click();
     });
     list.append(row);
   }
@@ -1907,6 +1983,13 @@ $("#lock-schedule").addEventListener("click", async () => {
   if (!schedule.periods[month]) { notify("Defina o período antes de publicar a escala.", "warning"); return; }
   const locking = !schedule.periods[month].locked;
   if (locking && !schedule.periods[month].votingClosed) { notify("Encerre a votação antes de publicar a escala.", "warning"); return; }
+  if (locking && schedule.dates.some(date => date.startsWith(month) && !schedule.rehearsalTimes[date])) {
+    notify("Informe os horários de todas as datas especiais antes de publicar.", "warning"); return;
+  }
+  if (locking && scheduleDates(month).some(date => isFifthSunday(date) && schedule.occupations[date] &&
+      !sameOccupations(schedule.occupations[date].morning, schedule.occupations[date].evening))) {
+    notify("Use a equipe da manhã nos dois turnos do quinto domingo antes de publicar.", "warning"); return;
+  }
   await runScheduleAction($("#lock-schedule"), locking ? "Publicando escala…" : "Reabrindo planejamento…",
     locking ? "Escala publicada." : "Planejamento reaberto.",
     () => saveAdmin(next => { next.periods[month].locked = locking; }),
@@ -1915,18 +1998,21 @@ $("#lock-schedule").addEventListener("click", async () => {
 $("#add-date").addEventListener("click", async () => {
   const date = $("#special-date").value;
   const description = $("#special-date-description").value.trim();
+  const times = { morning: $("#special-time-morning").value, evening: $("#special-time-evening").value };
   if (description && !scheduleSupportsDescriptions) { notify("Atualize e reimplante o Apps Script para salvar descrições.", "warning"); return; }
   const month = $("#schedule-month").value;
   if (!date || !month || !date.startsWith(month)) { notify("Escolha uma data do mês exibido.", "warning"); return; }
+  if (!times.morning && !times.evening) { notify("Informe o horário de pelo menos um turno da data especial.", "warning"); return; }
   if (schedule.dates.includes(date)) { notify("Essa data especial já está na lista.", "info"); return; }
   if (schedule.periods[month]?.locked) { notify("Reabra a escala antes de alterar datas.", "warning"); return; }
   await runScheduleAction($("#add-date"), "Adicionando data…", "Data especial adicionada.",
     async () => {
       const result = await saveAdmin(next => {
         next.dates = [...new Set([...next.dates, date])].sort();
+        next.rehearsalTimes[date] = times;
         if (description) next.dateDescriptions[date] = description;
       });
-      if (result) { $("#special-date").value = ""; $("#special-date-description").value = ""; }
+      if (result) { $("#special-date").value = ""; $("#special-date-description").value = ""; $("#special-time-morning").value = ""; $("#special-time-evening").value = ""; }
       return result;
     });
 });
@@ -1960,34 +2046,44 @@ $("#apply-schedule-suggestion").addEventListener("click", async event => {
     return saved;
   });
 });
-$("#copy-schedule").addEventListener("click", async () => {
-  if (!isManager()) { notify("Somente líder ou sublíder pode copiar o planejamento.", "warning"); return; }
+function sameOccupations(first = [], second = []) {
+  const sort = entries => entries.slice().sort((a, b) => a.memberId.localeCompare(b.memberId))
+    .map(({ memberId, instrument, vocal }) => [memberId, instrument, vocal]);
+  return JSON.stringify(sort(first)) === JSON.stringify(sort(second));
+}
+function scheduleMessage(month, session) {
   const members = new Map(schedule.members.map(member => [member.id, member]));
-  const lines = [`🎶 *Escala de louvor — ${$("#schedule-month").value}*`];
-  for (const date of scheduleDates($("#schedule-month").value)) {
-    lines.push("", `📅 *${dateLabel(date)}${schedule.dateDescriptions[date] ? ` — ${schedule.dateDescriptions[date]}` : ""}*`);
-    for (const [session, label] of [["morning", "☀️ Manhã"], ["evening", "🌙 Noite"]]) {
-      lines.push("", `*${label}*`);
-      const entries = schedule.occupations[date]?.[session] || [];
-      if (!entries.length) lines.push("👥 Ocupações: a definir");
-      for (const item of entries) {
-        const member = members.get(item.memberId);
-        if (member) lines.push(`🎵 ${member.name}: ${[item.instrument, item.vocal].filter(Boolean).join(" + ")}`);
-      }
-      const ids = schedule.sharedSongs[date]?.[session] || [];
-      if (!ids.length) lines.push("🎼 Músicas: a definir");
-      for (const id of ids) {
-        const song = songs.find(item => item.id === id);
-        const links = schedule.songLinks[id] || {};
-        lines.push(`🎼 ${song?.title || `Música indisponível (${id})`}`, `▶️ YouTube: ${links.youtube || "________________"}`, `📽️ Slides: ${links.slides || "________________"}`);
-      }
+  const label = session === "morning" ? "☀️ Manhã" : "🌙 Noite";
+  const lines = [`🎶 *Escala de louvor — ${month} — ${label}*`];
+  for (const date of scheduleDates(month)) {
+    if (!sessionEnabled(date, session)) continue;
+    lines.push("", `📅 *${dateLabel(date)}${schedule.dateDescriptions[date] ? ` — ${schedule.dateDescriptions[date]}` : ""}*`,
+      `🕒 Ensaio: ${rehearsalTime(date, session) || "a definir"}`);
+    const entries = schedule.occupations[date]?.[session] || [];
+    if (!entries.length) lines.push("👥 Ocupações: a definir");
+    for (const item of entries) {
+      const member = members.get(item.memberId);
+      if (member) lines.push(`🎵 ${member.name}: ${[item.instrument, item.vocal].filter(Boolean).join(" + ")}`);
+    }
+    const ids = schedule.sharedSongs[date]?.[session] || [];
+    if (!ids.length) lines.push("🎼 Músicas: a definir");
+    for (const id of ids) {
+      const song = songs.find(item => item.id === id);
+      const links = schedule.songLinks[id] || {};
+      lines.push(`🎼 ${song?.title || `Música indisponível (${id})`}`, `▶️ YouTube: ${links.youtube || "________________"}`, `📽️ Slides: ${links.slides || "________________"}`);
     }
   }
+  return lines.join("\n");
+}
+async function copySchedule(session) {
+  if (!isManager()) { notify("Somente líder ou sublíder pode copiar o planejamento.", "warning"); return; }
   try {
-    await navigator.clipboard.writeText(lines.join("\n"));
+    await navigator.clipboard.writeText(scheduleMessage($("#schedule-month").value, session));
     notify("Mensagem para WhatsApp copiada.");
   } catch (error) { notify("Não foi possível copiar. Confira a permissão de acesso à área de transferência."); }
-});
+}
+$("#copy-schedule-morning").addEventListener("click", () => copySchedule("morning"));
+$("#copy-schedule-evening").addEventListener("click", () => copySchedule("evening"));
 
 async function start() {
   const savedTheme = readStored(KEYS.theme, false);

@@ -78,11 +78,15 @@ Para uma planilha nova e vazia, crie primeiro o cadastro inicial de líder na ab
 
 ### Votação, preparação e publicação
 
-1. A liderança define as datas de abertura e fechamento da votação e adiciona datas especiais, se necessário. Cada membro marca separadamente **Manhã** e **Noite** nas datas em que pode servir. Deixar um turno desmarcado significa não estar disponível; não é obrigatório votar.
+1. A liderança define as datas de abertura e fechamento da votação e adiciona datas especiais, se necessário. Cada membro marca separadamente **Manhã** e **Noite** nas datas em que pode servir. No quinto domingo comum, a votação é apenas pela manhã e vale para os dois turnos, com a mesma equipe. Deixar um turno desmarcado significa não estar disponível; não é obrigatório votar.
 2. Em **Encerrar votação**, a liderança fecha a coleta. **Gerar sugestão** mostra uma prévia por data e turno; **Aplicar e substituir equipes** salva a sugestão apenas para as datas futuras. A sugestão considera as funções cadastradas, sua ordem de prioridade e a disponibilidade em cada turno. A mesma pessoa pode receber até um instrumento e um vocal simultaneamente.
 3. Abra cada cartão e use **Ajustar ocupações** para corrigir o instrumento e o vocal de cada pessoa. Na mesma seção, adicione as músicas de manhã e noite e, se desejar, salve os links HTTPS de vídeo e slides. Os links ficam guardados por música para outras datas. As músicas precisam existir no catálogo publicado para os demais aparelhos.
 4. Quando desejar divulgar, a liderança usa **Publicar escala**. Os membros passam a ver as ocupações nos cartões das datas e as músicas e sua própria ocupação em **Repertório**. O botão **Apresentar músicas da escala** abre essa lista no modo culto, inclusive em datas especiais, usando os ajustes pessoais quando existirem. **Reabrir planejamento** oculta novamente o resultado; a votação pode ser reaberta separadamente.
-5. **Copiar mensagem para WhatsApp**, disponível à liderança, copia as datas, ocupações, músicas e links salvos, com espaços para preencher links ausentes. O envio ao grupo é manual.
+5. Os botões **Copiar manhã para WhatsApp** e **Copiar noite para WhatsApp**, disponíveis à liderança, copiam separadamente as datas, horários de ensaio, ocupações, músicas e links do mês. O envio ao grupo é manual.
+
+Nos domingos comuns, o ensaio da manhã é às 08:30. À noite, os ensaios são às 11:20 no primeiro e terceiro domingos, às 17:20 no segundo e quarto e às 08:30 no quinto. No quinto domingo a equipe e suas ocupações são iguais nos dois turnos; use **Usar equipe da manhã nos dois turnos** para corrigir uma escala anterior diferente.
+
+Ao adicionar uma data especial, informe o horário de pelo menos um turno; deixe vazio o turno que não acontecerá. Uma data especial em domingo segue os horários e equipes definidos para ela, inclusive no quinto domingo. Para alterar uma data existente, reabra o planejamento e use **Definir horários de ensaio** no cartão; desativar um turno preserva seus dados para eventual reativação. Datas especiais anteriores sem horário continuam preservadas, mas precisam ser revisadas antes de publicar novamente o mês.
 
 Votos antigos registrados apenas por data são preservados, mas **não são convertidos automaticamente** para manhã ou noite. Os membros precisam marcar novamente os turnos quando a votação estiver aberta. Escalas antigas não possuem ocupações por turno: confira e complete os cargos antes de publicar novamente. Não é feita uma exclusão dos repertórios pessoais anteriores.
 
