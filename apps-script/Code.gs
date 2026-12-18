@@ -187,6 +187,7 @@ function doPost(event) {
         ["availabilityBySession", "occupations", "sharedSongs", "songLinks"].forEach(function (field) {
           if (body.schedule[field] === undefined) body.schedule[field] = schedule[field];
         });
+        if (body.schedule.sharedSongTransposes === undefined) body.schedule.sharedSongTransposes = schedule.sharedSongTransposes;
         if (body.schedule.rehearsalTimes === undefined) {
           body.schedule.rehearsalTimes = {};
           cleanDates_(body.schedule.dates).forEach(function (date) {
@@ -324,7 +325,7 @@ function publicSchedule_(schedule, memberId) {
   if (typeof memberId === "string" && Object.prototype.hasOwnProperty.call(schedule.availability, memberId)) result.availability[memberId] = schedule.availability[memberId];
   if (typeof memberId === "string" && Object.prototype.hasOwnProperty.call(schedule.availabilityBySession, memberId)) result.availabilityBySession[memberId] = schedule.availabilityBySession[memberId];
   var publishedSongs = Object.create(null);
-  ["assignments", "occupations", "sharedSongs", "repertoires"].forEach(function (field) {
+  ["assignments", "occupations", "sharedSongs", "sharedSongTransposes", "repertoires"].forEach(function (field) {
     Object.keys(result[field]).forEach(function (date) {
       var period = schedule.periods[date.slice(0, 7)];
       if (!period || !period.locked) delete result[field][date];
@@ -359,7 +360,7 @@ function removeDates_(schedule, dates) {
       }
     });
   });
-  ["assignments", "occupations", "sharedSongs", "rehearsalTimes"].forEach(function (field) {
+  ["assignments", "occupations", "sharedSongs", "sharedSongTransposes", "rehearsalTimes"].forEach(function (field) {
     dates.forEach(function (date) { if (schedule[field]) delete schedule[field][date]; });
   });
 }
@@ -449,6 +450,21 @@ function sanitize_(input) {
       });
     });
   });
+  var sharedSongTransposes = {};
+  Object.keys(objectMap_(input.sharedSongTransposes, "Tons das músicas")).forEach(function (date) {
+    if (!validDate_(date)) throw new Error("Data de tons inválida.");
+    var day = objectMap_(input.sharedSongTransposes[date], "Tons das músicas");
+    var cleanDay = { morning: Object.create(null), evening: Object.create(null) };
+    ["morning", "evening"].forEach(function (session) {
+      var values = objectMap_(day[session], "Tons das músicas");
+      Object.keys(values).forEach(function (id) {
+        var steps = values[id];
+        if (!songId_(id) || !Number.isSafeInteger(steps) || steps < 0 || steps > 11) throw new Error("Tom de música inválido.");
+        if (sharedSongs[date] && sharedSongs[date][session].indexOf(id) >= 0) cleanDay[session][id] = steps;
+      });
+    });
+    if (sharedSongs[date]) sharedSongTransposes[date] = cleanDay;
+  });
   var songLinks = Object.create(null);
   Object.keys(objectMap_(input.songLinks, "Links de músicas")).forEach(function (id) {
     var links = input.songLinks[id];
@@ -507,7 +523,7 @@ function sanitize_(input) {
   });
   return { version: Number.isSafeInteger(input.version) && input.version >= 0 ? input.version : 0,
     members: members, dates: specialDates, availability: availability, availabilityBySession: availabilityBySession,
-    assignments: assignments, occupations: occupations, sharedSongs: sharedSongs, songLinks: songLinks,
+    assignments: assignments, occupations: occupations, sharedSongs: sharedSongs, sharedSongTransposes: sharedSongTransposes, songLinks: songLinks,
     periods: periods, repertoires: repertoires, dateDescriptions: dateDescriptions, rehearsalTimes: rehearsalTimes };
 }
 function personalName_(name) {

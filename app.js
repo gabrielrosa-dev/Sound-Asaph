@@ -21,7 +21,7 @@ const CHORD = /\[([A-G](?:#|b)?(?:[^/\]\s]+)?(?:\/[A-G](?:#|b)?)?)\]/g;
 const KEY = /^[A-G](?:#|b)?(?:m|min|maj|sus|dim|aug)?$/;
 const apiUrl = (window.SOUND_ASAPH_CONFIG || {}).scheduleApiUrl || "";
 const driveAudioEnabled = (window.SOUND_ASAPH_CONFIG || {}).driveAudioEnabled === true;
-const emptySchedule = () => ({ version: 0, members: [], dates: [], availability: {}, availabilityBySession: {}, assignments: {}, occupations: {}, sharedSongs: {}, songLinks: {}, periods: {}, repertoires: {}, dateDescriptions: {}, rehearsalTimes: {} });
+const emptySchedule = () => ({ version: 0, members: [], dates: [], availability: {}, availabilityBySession: {}, assignments: {}, occupations: {}, sharedSongs: {}, sharedSongTransposes: {}, songLinks: {}, periods: {}, repertoires: {}, dateDescriptions: {}, rehearsalTimes: {} });
 
 let profile = readStored(KEYS.profile, null);
 let localSongs = readStored(KEYS.local, []);
@@ -74,6 +74,7 @@ const openScheduleEditors = new Set();
 let scheduleSupportsRepertoires = !apiUrl;
 let scheduleSupportsDescriptions = !apiUrl;
 let scheduleSupportsPlanning = !apiUrl;
+let scheduleSupportsSharedKeys = !apiUrl;
 let toastTimer;
 
 function readStored(key, fallback) {
@@ -513,10 +514,39 @@ function appendChords(container, text, steps, lyricsOnly) {
   }
   container.append(document.createTextNode(text.slice(position)));
 }
+function appendPlainChordLine(container, text, steps, lyricsOnly, allowSingle = false) {
+  const commentIndex = text.search(/\|(?=[a-zà-ÿ])/);
+  const chordText = commentIndex < 0 ? text : text.slice(0, commentIndex);
+  const tokens = [...chordText.matchAll(/\S+/g)];
+  const chordPattern = /^[A-G](?:#|b)?(?:m|maj|min|dim|aug|sus|add|[0-9+#b()\-])*?(?:\/[A-G](?:#|b)?)?$/;
+  const chords = [];
+  for (const token of tokens) {
+    if (/^[|,]+$/.test(token[0])) continue;
+    const wrapped = /^(\[|\()(.+)(\]|\))$/.exec(token[0]);
+    const chord = wrapped && ((wrapped[1] === "[" && wrapped[3] === "]") || (wrapped[1] === "(" && wrapped[3] === ")"))
+      ? wrapped[2] : token[0];
+    if (!chordPattern.test(chord)) return false;
+    chords.push({ token, chord, wrapped: chord !== token[0] });
+  }
+  if (!chords.length || (!allowSingle && chords.length < 2)) return false;
+  let position = 0;
+  for (const { token, chord, wrapped } of chords) {
+    container.append(document.createTextNode(text.slice(position, token.index)));
+    if (!lyricsOnly) {
+      const prefix = wrapped && token[0].startsWith("(") ? "(" : "";
+      const suffix = prefix ? ")" : "";
+      container.append(element("span", "chord", `${prefix}${transposeChord(chord, steps)}${suffix}`));
+    }
+    position = token.index + token[0].length;
+  }
+  container.append(document.createTextNode(text.slice(position)));
+  return true;
+}
 function makeLyrics(container, text, steps, lyricsOnly, title = "") {
   container.replaceChildren();
   const lines = text.split("\n");
   lines.forEach((line, index) => {
+    if (/^\s*Tom\s*:\s*[A-G](?:#|b)?(?:m|min|maj|sus|dim|aug)?\s*$/i.test(line)) return;
     if (index === 0 && title && normalizeText(line.slice(0, title.length)) === normalizeText(title) &&
         /^\s+(?:\[|\()?intro/i.test(line.slice(title.length))) {
       container.append(document.createTextNode(line.slice(0, title.length) + "\n"));
@@ -528,9 +558,10 @@ function makeLyrics(container, text, steps, lyricsOnly, title = "") {
     if (heading && (!remainder || chordLine.test(remainder))) {
       container.append(element("span", "lyrics-section", heading[0].trim()));
       if (remainder) container.append(document.createTextNode(" "));
-      appendChords(container, line.slice(heading[0].length), steps, lyricsOnly);
+      const content = line.slice(heading[0].length);
+      if (!appendPlainChordLine(container, content, steps, lyricsOnly, true)) appendChords(container, content, steps, lyricsOnly);
     } else {
-      appendChords(container, line, steps, lyricsOnly);
+      if (!appendPlainChordLine(container, line, steps, lyricsOnly)) appendChords(container, line, steps, lyricsOnly);
     }
     if (index < lines.length - 1) container.append(document.createTextNode("\n"));
   });
@@ -740,7 +771,11 @@ function renderSharedProgram(date, session) {
   for (const id of ids) {
     const song = songs.find(item => item.id === id);
     const row = element("div", "shared-song");
-    if (song) row.append(button(song.title, "text-button", () => selectSong(id, null, true)));
+    const entry = sharedProgramEntry(date, session, id);
+    if (song) {
+      row.append(button(song.title, "text-button", () => selectSong(id, entry, true)));
+      row.append(element("span", "hint", `Tom: ${transposeKey(song.key, entry.transpose)}`));
+    }
     else row.append(element("span", "hint", `Música indisponível neste aparelho (${id}).`));
     row.append(element("span", "hint", occupation));
     const links = schedule.songLinks?.[id] || {};
@@ -753,13 +788,18 @@ function renderSharedProgram(date, session) {
     list.append(row);
   }
 }
+function sharedProgramEntry(date, session, id) {
+  const values = schedule.sharedSongTransposes?.[date]?.[session];
+  const transpose = values && Object.prototype.hasOwnProperty.call(values, id) ? values[id] : 0;
+  return { id, transpose, capo: 0 };
+}
+function sharedProgramEntries(date, session) {
+  return (schedule.sharedSongs[date]?.[session] || []).map(id => sharedProgramEntry(date, session, id));
+}
 $("#present-shared-program").addEventListener("click", () => {
   const date = $("#repertoire-date").value;
   if (!isManager() && !schedule.periods[date.slice(0, 7)]?.locked) return;
-  const personalEntries = repertoireEntries(date, repertoireSession);
-  const entries = (schedule.sharedSongs[date]?.[repertoireSession] || []).map(id =>
-    personalEntries.find(entry => entry.id === id) || { id, transpose: 0, capo: 0 });
-  openPresentation(entries);
+  openPresentation(sharedProgramEntries(date, repertoireSession));
 });
 $("#repertoire-back-schedule").addEventListener("click", () => showPage("schedule"));
 $("#repertoire-go-catalog").addEventListener("click", () => showPage("catalog"));
@@ -1080,6 +1120,7 @@ function normalizeSchedule(value) {
     assignments: value.assignments && typeof value.assignments === "object" ? value.assignments : {},
     occupations: value.occupations && typeof value.occupations === "object" ? value.occupations : {},
     sharedSongs: value.sharedSongs && typeof value.sharedSongs === "object" ? value.sharedSongs : {},
+    sharedSongTransposes: value.sharedSongTransposes && typeof value.sharedSongTransposes === "object" ? value.sharedSongTransposes : {},
     songLinks: value.songLinks && typeof value.songLinks === "object" ? value.songLinks : {},
     periods: value.periods && typeof value.periods === "object" ? value.periods : {},
     repertoires: value.repertoires && typeof value.repertoires === "object" ? value.repertoires : {},
@@ -1414,6 +1455,7 @@ async function loadSchedule() {
     scheduleSupportsPlanning = Object.prototype.hasOwnProperty.call(result, "occupations") &&
       Object.prototype.hasOwnProperty.call(result, "availabilityBySession") &&
       Object.prototype.hasOwnProperty.call(result, "rehearsalTimes");
+    scheduleSupportsSharedKeys = Object.prototype.hasOwnProperty.call(result, "sharedSongTransposes");
     if (!scheduleSupportsPlanning) throw new Error("Atualize e reimplante o Apps Script para usar os horários de ensaio.");
     cacheSchedule(normalizeSchedule(result));
     schedulePlanningActor = manager ? actorId : "";
@@ -1424,6 +1466,7 @@ async function loadSchedule() {
     scheduleSupportsRepertoires = false;
     scheduleSupportsDescriptions = false;
     scheduleSupportsPlanning = false;
+    scheduleSupportsSharedKeys = false;
     console.error("Falha ao carregar escala compartilhada.", error);
     scheduleStatus(`Sem acesso à escala compartilhada: ${error.message}. Exibindo a última cópia local; alterações não serão enviadas offline.`, "error");
   }
@@ -1466,6 +1509,10 @@ async function updateSchedule(kind, data) {
         updated = normalizeSchedule(data.schedule);
       }
       updated.version++;
+    }
+    if (kind === "save" && scheduleSupportsSharedKeys &&
+        !Object.prototype.hasOwnProperty.call(updated, "sharedSongTransposes")) {
+      throw new Error("O serviço não confirmou os tons da escala. Atualize e reimplante o Apps Script.");
     }
     if (profile?.id !== actorId || isManager() !== manager) throw new Error("O perfil mudou durante a operação; ela pode ter sido salva. Atualize a escala.");
     cacheSchedule(updated);
@@ -1737,14 +1784,44 @@ function validSharedLink(value) {
   try { return value.length <= 2000 && new URL(value).protocol === "https:"; }
   catch (error) { return false; }
 }
+function configureSharedKeySelect(select, song, steps = 0) {
+  select.replaceChildren();
+  select.disabled = !scheduleSupportsSharedKeys || !song || !song.key || !KEY.test(song.key);
+  if (!scheduleSupportsSharedKeys) select.append(new Option("Atualize o Apps Script para definir o tom", ""));
+  else if (!song) select.append(new Option("Escolha uma música primeiro", ""));
+  else if (!song.key || !KEY.test(song.key)) select.append(new Option("Tom original não informado no catálogo", ""));
+  else {
+    for (let offset = 0; offset < 12; offset++) select.append(new Option(transposeKey(song.key, offset), String(offset)));
+    select.value = String(steps);
+  }
+}
+function setSharedTranspose(next, date, session, id, steps) {
+  const day = next.sharedSongTransposes[date] || { morning: {}, evening: {} };
+  const values = day[session] || {};
+  Object.defineProperty(values, id, { value: steps, enumerable: true, writable: true, configurable: true });
+  day[session] = values;
+  next.sharedSongTransposes[date] = day;
+}
 function renderProgramEditor(date, session) {
   const box = element("div", "program-editor");
   box.append(element("strong", "", "Músicas do turno"));
+  if (!scheduleSupportsSharedKeys) box.append(element("p", "hint", "Atualize e reimplante o Apps Script para salvar os tons da escala."));
   const ids = schedule.sharedSongs[date]?.[session] || [];
   for (const id of ids) {
     const song = songs.find(item => item.id === id);
     const item = element("div", "program-song");
     item.append(element("strong", "", song?.title || `Música indisponível (${id})`));
+    const keyLabel = element("label", "", "Tom da escala");
+    const keySelect = document.createElement("select");
+    keySelect.setAttribute("aria-label", `Tom de ${song?.title || id} em ${dateLabel(date)} ${session === "morning" ? "manhã" : "noite"}`);
+    configureSharedKeySelect(keySelect, song, sharedProgramEntry(date, session, id).transpose);
+    keySelect.addEventListener("change", async () => {
+      const steps = Number(keySelect.value);
+      keySelect.disabled = true;
+      const saved = await saveAdmin(next => setSharedTranspose(next, date, session, id, steps));
+      if (!saved) renderSchedule();
+    });
+    keyLabel.append(keySelect);
     const youtube = document.createElement("input");
     const slides = document.createElement("input");
     youtube.type = slides.type = "url";
@@ -1763,25 +1840,36 @@ function renderProgramEditor(date, session) {
     });
     const remove = button("Remover música", "subtle", async event => {
       await runScheduleAction(event.currentTarget, "Removendo música…", "Música removida.",
-        () => saveAdmin(next => { next.sharedSongs[date][session] = next.sharedSongs[date][session].filter(itemId => itemId !== id); }));
+        () => saveAdmin(next => {
+          next.sharedSongs[date][session] = next.sharedSongs[date][session].filter(itemId => itemId !== id);
+          if (next.sharedSongTransposes[date]?.[session]) delete next.sharedSongTransposes[date][session][id];
+        }));
     });
-    item.append(youtube, slides, saveLinks, remove);
+    item.append(keyLabel, youtube, slides, saveLinks, remove);
     box.append(item);
   }
   const select = document.createElement("select");
   select.setAttribute("aria-label", `Adicionar música para ${dateLabel(date)} ${session === "morning" ? "manhã" : "noite"}`);
   select.append(new Option("Escolha uma música…", ""));
   songs.filter(song => !ids.includes(song.id)).forEach(song => select.append(new Option(song.title, song.id)));
+  const keyLabel = element("label", "", "Tom da escala");
+  const keySelect = document.createElement("select");
+  keySelect.setAttribute("aria-label", `Tom da música a adicionar em ${dateLabel(date)} ${session === "morning" ? "manhã" : "noite"}`);
+  configureSharedKeySelect(keySelect, null);
+  select.addEventListener("change", () => configureSharedKeySelect(keySelect, songs.find(song => song.id === select.value)));
+  keyLabel.append(keySelect);
   const add = button("Adicionar música", "subtle", async event => {
     if (!select.value) { notify("Escolha uma música.", "warning"); return; }
     const id = select.value;
+    const steps = keySelect.disabled ? null : Number(keySelect.value);
     await runScheduleAction(event.currentTarget, "Adicionando música…", "Música adicionada.", () => saveAdmin(next => {
       const day = next.sharedSongs[date] || { morning: [], evening: [] };
       day[session] = [...(day[session] || []), id];
       next.sharedSongs[date] = day;
+      if (steps !== null) setSharedTranspose(next, date, session, id, steps);
     }));
   });
-  box.append(select, add);
+  box.append(select, keyLabel, add);
   return box;
 }
 function renderSchedule() {

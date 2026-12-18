@@ -521,6 +521,35 @@ function planningFixture() {
   };
 }
 
+test("tons compartilhados são separados por data e turno, protegidos até publicar e preservados em clientes antigos", () => {
+  const fixture = planningFixture();
+  fixture.sharedSongs["2026-12-03"] = { morning: ["both"], evening: ["both"] };
+  fixture.sharedSongTransposes = {
+    "2026-12-03": { morning: { both: 2 }, evening: { both: 5 } },
+    "2027-01-03": { morning: { published: 7 }, evening: {} }
+  };
+  const { api, manager } = planningService(fixture);
+  const publicView = api.get();
+  assert.equal(publicView.sharedSongTransposes["2026-12-03"], undefined);
+  assert.equal(publicView.sharedSongTransposes["2027-01-03"].morning.published, 7);
+  let full = api.post({ action: "adminGetPlanning", ...manager });
+  assert.equal(full.sharedSongTransposes["2026-12-03"].morning.both, 2);
+  assert.equal(full.sharedSongTransposes["2026-12-03"].evening.both, 5);
+  for (const bad of [-1, 12, 1.5, "2", null]) {
+    const invalid = structuredClone(full);
+    invalid.sharedSongTransposes["2026-12-03"].morning.both = bad;
+    assert.match(api.post({ action: "save", ...manager, expectedVersion: full.version, schedule: invalid }).error, /Tom de música inválido/);
+  }
+  const old = structuredClone(full);
+  delete old.sharedSongTransposes;
+  full = api.post({ action: "save", ...manager, expectedVersion: full.version, schedule: old });
+  assert.equal(full.sharedSongTransposes["2026-12-03"].morning.both, 2);
+  full.sharedSongs["2026-12-03"].morning = [];
+  full = api.post({ action: "save", ...manager, expectedVersion: full.version, schedule: full });
+  assert.equal(full.sharedSongTransposes["2026-12-03"].morning.both, undefined);
+  assert.equal(full.sharedSongTransposes["2026-12-03"].evening.both, 5);
+});
+
 test("votos independentes por turno coexistem com legado e respeitam o fechamento", () => {
   const { api, manager } = planningService(planningFixture());
   const vote = (date, session, available) => api.post({ action: "availabilitySession", memberId: "one", date, session, available });

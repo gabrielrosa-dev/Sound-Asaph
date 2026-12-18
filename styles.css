@@ -149,6 +149,7 @@ body.stage .brand-icon { color: #171326; }
   .occupation-editor-row > strong { grid-column: 1 / -1; }
 }
 .program-song { display: grid; gap: 6px; margin: 10px 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.program-editor > label { margin-top: 10px; }
 .program-editor > button { margin-top: 8px; }
 .shared-song { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); }
 .shared-song .text-button { flex: 1; text-align: left; }

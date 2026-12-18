@@ -44,7 +44,7 @@ test("cifras destacam seções reconhecidas sem confundir [Final] com acorde", (
     transposeChord: chord => `${chord}+1`
   };
   vm.createContext(context);
-  vm.runInContext(["normalizeText", "appendChords", "makeLyrics"].map(functionSource).join("\n"), context);
+  vm.runInContext(["normalizeText", "appendChords", "appendPlainChordLine", "makeLyrics"].map(functionSource).join("\n"), context);
   const output = node("div");
   context.makeLyrics(output, "Canção Intro C G\n[C]Texto\n[Final]\nPonte para outra ideia", 1, false, "Canção");
   assert.deepEqual(output.children.filter(item => item.className === "lyrics-section").map(item => item.textContent), ["Intro", "[Final]"]);
@@ -53,4 +53,29 @@ test("cifras destacam seções reconhecidas sem confundir [Final] com acorde", (
   context.makeLyrics(output, "[Final]\n[C]Texto", 1, true);
   assert.equal(output.children.filter(item => item.className === "lyrics-section")[0].textContent, "[Final]");
   assert.equal(output.children.filter(item => item.className === "chord").length, 0);
+});
+
+test("transpõe acordes em linhas simples e introduções sem alterar a letra", () => {
+  const node = (tag, className = "", textContent = "") => ({
+    tag, className, textContent, children: [],
+    append(...children) { this.children.push(...children); },
+    replaceChildren() { this.children = []; }
+  });
+  const context = {
+    CHORD: /\[([A-G](?:#|b)?(?:[^/\]\s]+)?(?:\/[A-G](?:#|b)?)?)\]/g,
+    NOTES: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"],
+    ENHARMONIC: { Db: "C#", Eb: "D#", Gb: "F#", Ab: "G#", Bb: "A#", Cb: "B", Fb: "E", "E#": "F", "B#": "C" },
+    document: { createTextNode: text => node("text", "", text) },
+    element: node
+  };
+  vm.createContext(context);
+  vm.runInContext(["normalizeText", "noteIndex", "transposeChord", "appendChords", "appendPlainChordLine", "makeLyrics"]
+    .map(functionSource).join("\n"), context);
+  const output = node("div");
+  context.makeLyrics(output, "Tom: A\nIntro A9 D9\nF#m E D9 (E) |no final\nA letra continua\n[A/C#]Texto", 2, false);
+  assert.deepEqual(output.children.filter(item => item.className === "chord").map(item => item.textContent),
+    ["B9", "E9", "G#m", "F#", "E9", "(F#)", "B/D#"]);
+  const plainText = output.children.map(item => item.textContent).join("");
+  assert.match(plainText, /A letra continua/);
+  assert.doesNotMatch(plainText, /Tom: A/);
 });

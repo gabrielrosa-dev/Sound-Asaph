@@ -81,6 +81,40 @@ test("retorno para escalas só aparece quando o repertório veio de uma data da 
   assert.equal(nodes["#repertoire-back-schedule"].hidden, true);
 });
 
+test("seleção de tom respeita a tonalidade original e não inventa tom ausente", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const get = name => {
+    const match = source.match(new RegExp(`function ${name}\\([^]*?\\n\\}`));
+    assert.ok(match);
+    return match[0];
+  };
+  const select = {
+    children: [], value: "", disabled: false,
+    append(...children) { this.children.push(...children); },
+    replaceChildren() { this.children = []; }
+  };
+  const context = {
+    NOTES: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"],
+    ENHARMONIC: { Db: "C#", Eb: "D#", Gb: "F#", Ab: "G#", Bb: "A#", Cb: "B", Fb: "E", "E#": "F", "B#": "C" },
+    KEY: /^[A-G](?:#|b)?(?:m|min|maj|sus|dim|aug)?$/,
+    Option: function (label, value) { this.label = label; this.value = value; },
+    scheduleSupportsSharedKeys: true
+  };
+  vm.createContext(context);
+  vm.runInContext(["noteIndex", "transposeChord", "transposeKey", "configureSharedKeySelect"].map(get).join("\n"), context);
+  context.configureSharedKeySelect(select, { key: "Am" }, 3);
+  assert.equal(select.children.length, 12);
+  assert.equal(select.children[3].label, "Cm");
+  assert.equal(select.value, "3");
+  context.configureSharedKeySelect(select, { key: "" });
+  assert.equal(select.disabled, true);
+  assert.match(select.children[0].label, /não informado/);
+  context.scheduleSupportsSharedKeys = false;
+  context.configureSharedKeySelect(select, { key: "C" });
+  assert.equal(select.disabled, true);
+  assert.match(select.children[0].label, /Apps Script/);
+});
+
 test("repertório compartilhado oculta rascunho dos membros e mostra sua função após publicar", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
   const render = source.match(/function renderSharedProgram\(date, session\) \{[\s\S]*?\n\}/);
@@ -95,19 +129,25 @@ test("repertório compartilhado oculta rascunho dos membros e mostra sua funçã
   const context = {
     $: selector => nodes[selector],
     element: node,
-    button: (text, className) => node("button", className, text),
+    button: (text, className, click) => Object.assign(node("button", className, text), { click }),
     profile: { id: "ana" },
     isManager: () => false,
     sessionEnabled: () => true,
-    songs: [{ id: "song", title: "Canção" }],
+    songs: [{ id: "song", title: "Canção", key: "C" }],
+    transposeKey: (key, steps) => `${key}+${steps}`,
+    selectSong: (...args) => { context.opened = args; },
     schedule: {
       periods: { "2026-12": { locked: false } },
       occupations: { "2026-12-20": { morning: [{ memberId: "ana", instrument: "Teclado", vocal: "Melodia" }], evening: [] } },
-      sharedSongs: { "2026-12-20": { morning: ["song"], evening: [] } }
+      sharedSongs: { "2026-12-20": { morning: ["song"], evening: [] } },
+      sharedSongTransposes: { "2026-12-20": { morning: { song: 3 }, evening: {} } }
     }
   };
   vm.createContext(context);
-  vm.runInContext(render[0], context);
+  const entry = source.match(/function sharedProgramEntry\(date, session, id\) \{[\s\S]*?\n\}/);
+  const entries = source.match(/function sharedProgramEntries\(date, session\) \{[\s\S]*?\n\}/);
+  assert.ok(entry && entries);
+  vm.runInContext([render[0], entry[0], entries[0]].join("\n"), context);
   context.renderSharedProgram("2026-12-20", "morning");
   assert.equal(nodes["#shared-program"].hidden, true);
   assert.equal(nodes["#shared-program-list"].children.length, 0);
@@ -116,6 +156,12 @@ test("repertório compartilhado oculta rascunho dos membros e mostra sua funçã
   assert.equal(nodes["#shared-program"].hidden, false);
   assert.match(nodes["#shared-occupation"].textContent, /Teclado \+ Melodia/);
   assert.equal(nodes["#shared-program-list"].children[0].children[0].textContent, "Canção");
+  assert.equal(nodes["#shared-program-list"].children[0].children[1].textContent, "Tom: C+3");
+  nodes["#shared-program-list"].children[0].children[0].click();
+  assert.equal(context.opened[1].transpose, 3);
+  assert.equal(context.opened[1].capo, 0);
+  assert.equal(context.sharedProgramEntries("2026-12-20", "morning")[0].transpose, 3);
+  assert.equal(context.sharedProgramEntry("2026-12-20", "evening", "song").transpose, 0);
   context.renderSharedProgram("2026-12-20", "evening");
   assert.match(nodes["#shared-occupation"].textContent, /Não escalado/);
 });
