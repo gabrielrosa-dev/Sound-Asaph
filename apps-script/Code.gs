@@ -1,6 +1,6 @@
 /**
  * Escalas compartilhadas do Sound-Asaph.
- * Configure FOLDER_ID, SPREADSHEET_ID e ADMIN_PASSWORD nas propriedades do
+ * Configure FOLDER_ID, SPREADSHEET_ID, ADMIN_PASSWORD e LEADER_NAME nas propriedades do
  * projeto e publique como aplicativo da Web, executando como você e com acesso
  * para qualquer pessoa.
  */
@@ -15,7 +15,8 @@ var VOCALS = ["Melodia", "Contralto", "Tenor"];
 function doGet(event) {
   try {
     if (event && event.parameter && event.parameter.action === "capabilities") {
-      return respond_({ fixedRoles: true });
+      var props = PropertiesService.getScriptProperties();
+      return respond_({ fixedRoles: true, uniqueLeader: !!(props.getProperty("LEADER_ID") || props.getProperty("LEADER_NAME")) });
     }
     if (event && event.parameter && event.parameter.action === "audioFile") {
       return respond_({ id: findAudioFile_(event.parameter.path) });
@@ -65,10 +66,25 @@ function doPost(event) {
     lock.waitLock(15000);
     if (!event || !event.postData || event.postData.contents.length > 1000000) throw new Error("Requisição inválida ou grande demais.");
     var body = JSON.parse(event.postData.contents);
-    if (["adminListUsers", "adminUpdateUser", "adminSetUserActive"].indexOf(body.action) >= 0) {
+    if (body.action === "leaderLogin") {
+      if (!uniqueLeaderEnabled_()) throw new Error("Configure LEADER_NAME nas propriedades do script.");
+      var loginKey = personalName_(body.name);
+      var leaderAccount = readPersonalAccounts_().find(function (account) {
+        return account.name === loginKey && account.profile && account.profile.role === "admin" && account.active;
+      });
+      if (!leaderAccount) throw new Error("Cadastro de líder não encontrado ou inativo.");
       requireAdminPassword_(body.password);
+      return respond_({ token: leaderToken_(leaderAccount.profile.id) });
+    }
+    if (["adminListUsers", "adminUpdateUser", "adminSetUserActive"].indexOf(body.action) >= 0) {
+      if (uniqueLeaderEnabled_()) requireManager_(body);
+      else requireAdminPassword_(body.password);
       if (body.action === "adminListUsers") return respond_({ users: listAdminUsers_() });
       return respond_(manageAdminUser_(body));
+    }
+    if (body.action === "adminCreateUser") {
+      requireManager_(body);
+      return respond_(createAdminUser_(body));
     }
     if (body.action === "personalRename") return respond_(renamePersonalAccount_(body));
     if (["personalSet", "personalRemove", "personalImportShared", "personalProfile"].indexOf(body.action) >= 0) {
@@ -118,8 +134,8 @@ function doPost(event) {
       schedule.repertoires[body.date] = repertoire;
       schedule = sanitize_(schedule);
     } else if (body.action === "save") {
-      var password = PropertiesService.getScriptProperties().getProperty("ADMIN_PASSWORD");
-      if (!password || body.password !== password) throw new Error("Senha de líder incorreta ou não configurada.");
+      if (uniqueLeaderEnabled_()) requireManager_(body);
+      else requireAdminPassword_(body.password);
       if (body.expectedVersion !== schedule.version) throw new Error("A escala mudou em outro aparelho. Atualize e tente novamente.");
       var version = schedule.version;
       if (body.schedule && body.schedule.repertoires === undefined) body.schedule.repertoires = schedule.repertoires;
@@ -150,6 +166,29 @@ function respond_(value) {
 function requireAdminPassword_(password) {
   var expected = PropertiesService.getScriptProperties().getProperty("ADMIN_PASSWORD");
   if (!expected || password !== expected) throw new Error("Senha de líder incorreta ou não configurada.");
+}
+function uniqueLeaderEnabled_() {
+  var properties = PropertiesService.getScriptProperties();
+  return !!(properties.getProperty("LEADER_ID") || properties.getProperty("LEADER_NAME"));
+}
+function leaderToken_(id) {
+  var password = PropertiesService.getScriptProperties().getProperty("ADMIN_PASSWORD");
+  if (!password) throw new Error("Configure ADMIN_PASSWORD nas propriedades do script.");
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature("sound-asaph-leader:" + id, password));
+}
+function requireLeader_(account, token) {
+  if (!account || !account.active || !account.profile || account.profile.role !== "admin" ||
+      typeof token !== "string" || token !== leaderToken_(account.profile.id)) throw new Error("Acesso exclusivo do líder. Entre novamente com a senha.");
+}
+function requireManager_(body) {
+  if (!uniqueLeaderEnabled_()) throw new Error("Configure LEADER_NAME nas propriedades do script.");
+  var key = personalName_(body.actor);
+  var account = readPersonalAccounts_().find(function (item) { return item.name === key; });
+  if (!account || !account.active || !account.profile || ["admin", "subleader"].indexOf(account.profile.role) < 0) {
+    throw new Error("Somente líder ou sublíder pode realizar esta ação.");
+  }
+  if (account.profile.role === "admin") requireLeader_(account, body.leaderToken);
+  return account;
 }
 function validDate_(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -256,8 +295,11 @@ function readPersonalAccounts_() {
     properties.setProperty("PERSONAL_ACCOUNTS_MIGRATED", "true");
   }
   var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return [];
-  return sheet.getRange(2, 1, lastRow - 1, USERS_SHEET_HEADERS.length).getValues()
+  if (lastRow < 2) {
+    if (uniqueLeaderEnabled_()) throw new Error("LEADER_NAME deve indicar um cadastro de líder ativo existente.");
+    return [];
+  }
+  var accounts = sheet.getRange(2, 1, lastRow - 1, USERS_SHEET_HEADERS.length).getValues()
     .filter(function (row) { return row[0] !== ""; })
     .map(function (row) {
       var account = {
@@ -277,6 +319,26 @@ function readPersonalAccounts_() {
       }
       return account;
     });
+  if (uniqueLeaderEnabled_()) {
+    var leaderId = properties.getProperty("LEADER_ID");
+    if (!leaderId) {
+      var leaderKey = personalName_(properties.getProperty("LEADER_NAME"));
+      var selected = accounts.find(function (account) { return account.name === leaderKey && account.profile && account.profile.role === "admin" && account.active; });
+      if (!selected) throw new Error("LEADER_NAME deve indicar um cadastro de líder ativo existente.");
+      leaderId = selected.profile.id;
+      properties.setProperty("LEADER_ID", leaderId);
+    }
+    var leaders = accounts.filter(function (account) { return account.profile && account.profile.id === leaderId; });
+    if (leaders.length !== 1 || !leaders[0].active) {
+      throw new Error("O cadastro do líder configurado não foi encontrado ou está inativo.");
+    }
+    accounts.forEach(function (account) {
+      if (!account.profile) return;
+      if (account.profile.id === leaderId) account.profile.role = "admin";
+      else if (account.profile.role === "admin") account.profile.role = "subleader";
+    });
+  }
+  return accounts;
 }
 function readPersonalAccount_(name) {
   var key = personalName_(name);
@@ -289,7 +351,7 @@ function readPersonalAccount_(name) {
 }
 function cleanPersonalProfile_(profile, key) {
   var member = cleanMember_(profile);
-  if (personalName_(member.name) !== key || ["admin", "member"].indexOf(profile.role) < 0 ||
+  if (personalName_(member.name) !== key || ["admin", "subleader", "member"].indexOf(profile.role) < 0 ||
       (!member.instruments.length && !member.vocals.length)) throw new Error("Perfil pessoal inválido.");
   return { id: member.id, name: member.name, role: profile.role, instruments: member.instruments, vocals: member.vocals };
 }
@@ -304,6 +366,7 @@ function updatePersonalRepertoire_(body) {
   if (!account.repertoires || typeof account.repertoires !== "object" || Array.isArray(account.repertoires)) throw new Error("Repertório pessoal inválido.");
   account = { name: key, version: account.version, repertoires: sanitize_({ repertoires: account.repertoires }).repertoires,
     profile: account.profile == null ? null : cleanPersonalProfile_(account.profile, key), active: account.active !== false };
+  if (uniqueLeaderEnabled_() && account.profile && account.profile.role === "admin") requireLeader_(account, body.leaderToken);
   if (body.action === "personalProfile") {
     if (!validRegistrationName_(body.name) &&
         !(account.profile && personalName_(account.profile.name) === key &&
@@ -316,7 +379,9 @@ function updatePersonalRepertoire_(body) {
     if (account.profile && (nextProfile.id !== account.profile.id || nextProfile.role !== account.profile.role)) {
       throw new Error("Somente a administração pode alterar o papel do cadastro.");
     }
+    if (!account.profile && (nextProfile.role === "subleader" || nextProfile.role !== "member" && uniqueLeaderEnabled_())) throw new Error("Somente o líder pode definir funções administrativas.");
     if (!account.profile && nextProfile.role === "admin") requireAdminPassword_(body.password);
+    if (!account.profile && accounts.some(function (item) { return item.profile && item.profile.id === nextProfile.id; })) throw new Error("ID de perfil já cadastrado.");
     account.profile = nextProfile;
   } else {
     var day = account.repertoires[body.date] || { morning: [], evening: [] };
@@ -406,6 +471,7 @@ function renamePersonalAccount_(body) {
   var index = accounts.findIndex(function (account) { return account.name === oldKey; });
   if (index < 0 || !accounts[index].profile) throw new Error("Perfil atual não encontrado.");
   var account = accounts[index];
+  if (uniqueLeaderEnabled_() && account.profile.role === "admin") requireLeader_(account, body.leaderToken);
   if (body.expectedVersion !== account.version) throw new Error("O perfil mudou em outro aparelho. Atualize e tente novamente.");
   if (accounts.some(function (item) { return item.name === newKey; })) throw new Error("Já existe um cadastro ou repertório com esse nome.");
   var currentProfile = cleanPersonalProfile_(account.profile, oldKey);
@@ -440,6 +506,18 @@ function manageAdminUser_(body) {
   if (index < 0 || !accounts[index].profile) throw new Error("Cadastro não encontrado.");
   var account = accounts[index];
   account.profile = cleanPersonalProfile_(account.profile, key);
+  if (uniqueLeaderEnabled_()) {
+    var manager = requireManager_(body);
+    if (account.profile.role === "admin") requireLeader_(manager, body.leaderToken);
+    if (body.action === "adminSetUserActive" && account.profile.role === "admin" && body.active === false) {
+      throw new Error("O líder ativo não pode ser desativado.");
+    }
+    if (body.action === "adminUpdateUser" && body.profile) {
+      if (body.profile.role === "admin" && account.profile.role !== "admin" ||
+          account.profile.role === "admin" && body.profile.role !== "admin") throw new Error("Não é permitido alterar o líder configurado.");
+      if (body.profile.role !== account.profile.role) requireLeader_(manager, body.leaderToken);
+    }
+  }
   if (body.expectedVersion !== account.version) throw new Error("O cadastro mudou em outro aparelho. Atualize e tente novamente.");
   var schedule = readSchedule_();
   if (body.action === "adminUpdateUser") {
@@ -487,6 +565,20 @@ function manageAdminUser_(body) {
   accounts[index] = account;
   writePersonalAccounts_(accounts);
   return { user: { name: account.profile.name, version: account.version, profile: account.profile, active: account.active !== false } };
+}
+function createAdminUser_(body) {
+  if (!uniqueLeaderEnabled_()) throw new Error("Configure LEADER_NAME nas propriedades do script.");
+  if (!body.profile || !validRegistrationName_(body.profile.name)) throw new Error("Use o formato Nome.Sobrenome para cadastrar o nome.");
+  var accounts = readPersonalAccounts_();
+  var key = personalName_(body.profile.name);
+  if (accounts.some(function (account) { return account.name === key; })) throw new Error("Já existe um cadastro ou repertório com esse nome.");
+  if (accounts.length >= 1000) throw new Error("Limite de repertórios pessoais atingido.");
+  var profile = cleanPersonalProfile_({ id: Utilities.getUuid(), name: body.profile.name, role: "member",
+    instruments: body.profile.instruments, vocals: body.profile.vocals }, key);
+  var account = { name: key, version: 1, profile: profile, active: true, repertoires: {} };
+  accounts.push(account);
+  writePersonalAccounts_(accounts);
+  return { user: { name: profile.name, version: account.version, profile: profile, active: true } };
 }
 function authorizeDataAccess() {
   usersSheet_();

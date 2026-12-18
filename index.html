@@ -100,7 +100,7 @@
       <div id="team-management" class="card admin-only">
         <div class="section-title team-management-heading">
           <div><p class="eyebrow">GESTÃO DA EQUIPE</p><h2>Equipe e cadastros</h2></div>
-          <button id="refresh-users" class="subtle" type="button">Atualizar cadastros</button>
+          <div class="button-row"><button id="create-user" class="primary" type="button">＋ Cadastrar membro</button><button id="refresh-users" class="subtle" type="button">Atualizar cadastros</button></div>
         </div>
         <p class="hint">Uma lista única dos perfis e da escala. “Na escala” participa das datas; “Fora da escala” tem cadastro, mas ainda não entrou na equipe.</p>
         <p id="team-management-status" class="hint" role="status">Atualize os cadastros para ver todos os perfis.</p>
@@ -139,10 +139,11 @@
     <form id="profile-form" class="dialog-body">
       <p class="eyebrow">BEM-VINDO À EQUIPE</p><h2>Como você serve?</h2>
       <p class="hint">Use o formato Nome.Sobrenome, por exemplo, Ana.Silva. Para entrar em outro aparelho, informe o mesmo nome. Para um novo perfil, escolha também suas funções.</p>
-      <p class="hint">O nome identifica seu repertório pessoal. Não há senha: qualquer pessoa que usar o mesmo nome poderá acessá-lo e alterá-lo. Um nome novo renomeia este acesso e mantém o repertório; um nome já cadastrado abre aquele perfil.</p>
+      <p class="hint">O nome identifica o repertório e os dados podem ser consultados por outras pessoas. Membros e sublíderes não têm senha. Um nome novo renomeia este acesso e mantém o repertório; um nome já cadastrado abre aquele perfil.</p>
       <label>Seu nome<input id="profile-name" required maxlength="80" autocomplete="name" placeholder="Ana.Silva"></label>
-      <label>Perfil<select id="profile-role"><option value="member">Membro</option><option value="admin">Líder</option></select></label>
-      <p class="hint">O papel é definido no cadastro; somente a administração pode alterá-lo. Criar um líder exige a senha administrativa.</p>
+      <label>Perfil<select id="profile-role"><option value="member">Membro</option><option value="subleader" disabled>Sublíder</option><option value="admin" disabled>Líder</option></select></label>
+      <label id="profile-create-new-label" hidden><input id="profile-create-new" type="checkbox"> Criar outro cadastro neste aparelho, sem alterar o cadastro atual</label>
+      <p class="hint">Novos cadastros são membros. O líder pode nomear sublíderes na gestão da equipe.</p>
       <fieldset><legend>Instrumentos <span class="hint">(escolha quantos precisar)</span></legend>
         <div class="choices"><label><input type="checkbox" name="instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="instrument" value="Violão"> Violão</label><label><input type="checkbox" name="instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="instrument" value="Bateria"> Bateria</label></div>
         <div id="instrument-priority"></div>
@@ -151,7 +152,7 @@
         <div class="choices"><label><input type="checkbox" name="vocal" value="Melodia"> Melodia</label><label><input type="checkbox" name="vocal" value="Contralto"> Contralto</label><label><input type="checkbox" name="vocal" value="Tenor"> Tenor</label></div>
         <div id="vocal-priority"></div>
       </fieldset>
-      <p class="hint">O perfil de líder neste aparelho não é uma autenticação. Para proteger alterações compartilhadas, configure a senha no Apps Script.</p>
+      <p class="hint">O líder informa sua senha neste aparelho. Ações de sublíderes não têm verificação de identidade.</p>
       <p id="profile-error" class="error" role="alert"></p>
       <div class="button-row"><button id="cancel-profile" class="subtle" type="button" hidden>Cancelar</button><button class="primary" type="submit">Salvar e entrar</button></div>
     </form>
@@ -159,9 +160,9 @@
 
   <dialog id="admin-user-dialog">
     <form id="admin-user-form" class="dialog-body">
-      <div class="dialog-heading"><div><p class="eyebrow">ADMINISTRAÇÃO DA EQUIPE</p><h2>Editar cadastro</h2></div><button class="icon-button" type="button" data-close="admin-user-dialog" aria-label="Fechar">✕</button></div>
+      <div class="dialog-heading"><div><p class="eyebrow">ADMINISTRAÇÃO DA EQUIPE</p><h2 id="admin-user-title">Editar cadastro</h2></div><button class="icon-button" type="button" data-close="admin-user-dialog" aria-label="Fechar">✕</button></div>
       <label>Nome de acesso<input id="admin-user-name" required maxlength="80" placeholder="Ana.Silva"></label>
-      <label>Perfil<select id="admin-user-role"><option value="member">Membro</option><option value="admin">Líder</option></select></label>
+      <label>Perfil<select id="admin-user-role"><option value="member">Membro</option><option value="subleader">Sublíder</option><option id="admin-role-leader" value="admin">Líder</option></select></label>
       <fieldset><legend>Instrumentos</legend><div class="choices"><label><input type="checkbox" name="admin-instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="admin-instrument" value="Violão"> Violão</label><label><input type="checkbox" name="admin-instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="admin-instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="admin-instrument" value="Bateria"> Bateria</label></div></fieldset>
       <fieldset><legend>Vocal</legend><div class="choices"><label><input type="checkbox" name="admin-vocal" value="Melodia"> Melodia</label><label><input type="checkbox" name="admin-vocal" value="Contralto"> Contralto</label><label><input type="checkbox" name="admin-vocal" value="Tenor"> Tenor</label></div></fieldset>
       <p id="admin-user-error" class="error" role="alert"></p>

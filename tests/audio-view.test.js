@@ -37,6 +37,7 @@ test("áudios locais e publicados exibem identificação e controles apropriados
     document: { createElement: tag => node(tag) },
     URL: { revokeObjectURL() {}, createObjectURL: () => "blob:local" },
     audioUrls: [], currentId: "song", profile: { role: "admin" }, driveAudioEnabled: false,
+    isManager: () => ["admin", "subleader"].includes(context.profile.role),
     audioRequest: async () => [{ id: "local", songId: "song", label: "Voz", blob: {} }],
     audioIndex: [{ folderId: "folder", audioKey: "key", label: "Instrumental", path: "audio/teste.mp3" }],
     notify() {}, confirm: () => false

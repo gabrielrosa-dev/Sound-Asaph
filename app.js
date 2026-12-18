@@ -56,8 +56,8 @@ let timer = null;
 let timerTarget = null;
 let audioUrls = [];
 const driveAudioIds = new Map();
-let schedulePassword = "";
 let scheduleBusy = false;
+let leaderUnlocked = !!(profile?.role === "admin" && readStored(leaderTokenKey(profile.id), ""));
 let adminUsers = [];
 let adminUsersLoaded = false;
 let adminUsersMessage = "Atualize os cadastros para ver todos os perfis.";
@@ -98,7 +98,7 @@ function notify(message, type = "info") {
 function validProfile(value) {
   return value && typeof value.id === "string" && typeof value.name === "string" && value.name.trim() &&
     value.name.trim().length <= 80 && !/[\u0000-\u001f\u007f]/.test(value.name) &&
-    ["member", "admin"].includes(value.role) && Array.isArray(value.instruments) &&
+    ["member", "admin", "subleader"].includes(value.role) && Array.isArray(value.instruments) &&
     value.instruments.every(item => INSTRUMENTS.includes(item)) &&
     Array.isArray(value.vocals) && value.vocals.every(item => VOCALS.includes(item)) &&
     (value.instruments.length > 0 || value.vocals.length > 0);
@@ -146,6 +146,8 @@ function openProfile() {
   $("#profile-name").value = existing?.name || "";
   $("#profile-role").value = existing?.role || "member";
   $("#profile-role").disabled = !!existing;
+  $("#profile-create-new-label").hidden = !existing;
+  $("#profile-create-new").checked = false;
   instrumentPriority = [...(existing?.instruments || [])];
   vocalPriority = [...(existing?.vocals || [])];
   $$("[name=instrument]").forEach(input => { input.checked = !!existing?.instruments.includes(input.value); });
@@ -182,8 +184,47 @@ $$("[name=instrument], [name=vocal]").forEach(input => input.addEventListener("c
 
 function applyProfile() {
   $("#app").hidden = !validProfile(profile);
-  $$(".admin-only").forEach(node => { node.hidden = profile?.role !== "admin"; });
+  $$(".admin-only").forEach(node => { node.hidden = !isManager(); });
   $("#profile-button").textContent = profile?.name || "Meu perfil";
+}
+function isManager() { return profile?.role === "subleader" || (profile?.role === "admin" && leaderUnlocked); }
+function leaderTokenKey(id) { return `sound-asaph-leader-session:${apiUrl}:${id}`; }
+async function ensureLeadershipConfigured() {
+  if (!apiUrl) throw new Error("Configure o Apps Script para administrar a equipe.");
+  const url = new URL(apiUrl);
+  url.searchParams.set("action", "capabilities");
+  const response = await fetchPersonal(url.href, { cache: "no-store" });
+  if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+  const result = await response.json();
+  if (result.error) throw new Error(result.error);
+  if (result.uniqueLeader !== true) throw new Error("Configure LEADER_NAME e reimplante o Apps Script antes de administrar a equipe.");
+}
+async function leaderCredentials(accountProfile = profile) {
+  await ensureLeadershipConfigured();
+  if (accountProfile?.role !== "admin") return { actor: accountProfile.name };
+  const key = leaderTokenKey(accountProfile.id);
+  let token = readStored(key, "");
+  if (!token) {
+    const password = prompt("Senha do líder:") || "";
+    if (!password) throw new Error("Informe a senha para acessar o perfil de líder.");
+    const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "leaderLogin", name: accountProfile.name, password }) });
+    if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+    const result = await response.json();
+    if (result.error) throw new Error(result.error);
+    if (typeof result.token !== "string" || !result.token) throw new Error("Resposta inválida ao autenticar o líder.");
+    token = result.token;
+    persist(key, token);
+  }
+  leaderUnlocked = true;
+  return { actor: accountProfile.name, leaderToken: token };
+}
+function clearLeaderSession(accountProfile = profile) {
+  if (accountProfile?.role === "admin") {
+    localStorage.removeItem(leaderTokenKey(accountProfile.id));
+    leaderUnlocked = false;
+    applyProfile();
+  }
 }
 
 $("#profile-form").addEventListener("submit", async event => {
@@ -203,7 +244,11 @@ $("#profile-form").addEventListener("submit", async event => {
       let account = await fetchPersonalAccount(name);
       let next;
       let renamed = false;
-      if (switching && validProfile(profile) && !account.profile) {
+      const creatingAnother = switching && validProfile(profile) && $("#profile-create-new").checked;
+      if (creatingAnother && (account.profile || account.version || Object.keys(account.repertoires).length)) {
+        throw new Error("Já existe um cadastro ou repertório com esse nome. Escolha outro nome.");
+      }
+      if (switching && validProfile(profile) && !account.profile && !creatingAnother) {
         const source = await fetchPersonalAccount(profile.name);
         next = {
           ...source.profile,
@@ -219,10 +264,11 @@ $("#profile-form").addEventListener("submit", async event => {
       } else {
         next = switching && account.profile ? account.profile : {
           id: account.profile?.id || (switching ? crypto.randomUUID() : profile.id),
-          name, role: $("#profile-role").value, instruments: [...instrumentPriority], vocals: [...vocalPriority]
+          name, role: creatingAnother ? "member" : $("#profile-role").value, instruments: [...instrumentPriority], vocals: [...vocalPriority]
         };
       }
       if (!validProfile(next)) throw new Error("Informe seu nome e pelo menos um instrumento ou vocal para criar o perfil.");
+      if (next.role === "admin") await leaderCredentials(next);
       if (!renamed && (!switching || !account.profile)) {
         account = await savePersonalProfile(name, next, switching, account.version);
         next = account.profile;
@@ -234,10 +280,10 @@ $("#profile-form").addEventListener("submit", async event => {
       personalAvailable = true;
       applyProfile();
       $("#profile-dialog").close();
-      personalStatus(apiUrl ? "Repertório sincronizado por nome, sem senha. Qualquer pessoa com o mesmo nome pode acessá-lo." :
+      personalStatus(apiUrl ? "Repertório sincronizado por nome. Os dados podem ser consultados por outras pessoas." :
         "Repertório pessoal somente neste aparelho. Configure o Apps Script para sincronizar. O nome não tem senha.");
       if (!$("#repertoire-view").hidden) renderSetlist();
-      notify("Perfil salvo. O nome identifica seu repertório, sem proteção por senha.", "success");
+      notify("Perfil salvo. O nome identifica seu repertório; os dados não são privados.", "success");
       return true;
     } catch (error) {
       console.error("Não foi possível acessar o perfil.", error);
@@ -317,7 +363,7 @@ $("#catalog-filters").addEventListener("click", event => {
   renderCatalog();
 });
 $("#export-catalog").addEventListener("click", () => {
-  if (profile?.role !== "admin") return;
+  if (!isManager()) return;
   const allSongs = new Map([...published.songs, ...localSongs].map(song => [song.id, song]));
   const data = { songs: [...allSongs.values()], edits: { ...published.edits, ...edits }, deleted: [...new Set([...published.deleted, ...deleted])] };
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
@@ -477,7 +523,7 @@ $("#external-search").addEventListener("click", () => {
 $("#normalize-song").addEventListener("click", () => { $("#edit-lyrics").value = normalizeLyrics($("#edit-lyrics").value); });
 $("#editor-form").addEventListener("submit", event => {
   event.preventDefault();
-  if (profile?.role !== "admin") return;
+  if (!isManager()) return;
   const title = $("#edit-title").value.trim();
   const artist = $("#edit-artist").value.trim();
   const key = $("#edit-key").value.trim();
@@ -503,7 +549,7 @@ $("#editor-form").addEventListener("submit", event => {
 });
 $("#delete-song").addEventListener("click", () => {
   const song = currentSong();
-  if (profile?.role !== "admin" || !song || !confirm(`Remover “${song.title}” deste aparelho?`)) return;
+  if (!isManager() || !song || !confirm(`Remover “${song.title}” deste aparelho?`)) return;
   try {
     const next = [...new Set([...deleted, song.id])];
     persist(KEYS.deleted, next); deleted = next;
@@ -828,7 +874,7 @@ async function renderAudio(song) {
         player.replaceChildren(element("p", "error", `Áudio indisponível: ${error.message}`));
       });
     }
-    if (track.blob && profile?.role === "admin") {
+    if (track.blob && isManager()) {
       const remove = button("Remover", "subtle audio-remove", async () => {
         if (!confirm("Remover este áudio do aparelho?")) return;
         try { await audioRequest("delete", track.id); await renderAudio(song); }
@@ -852,7 +898,7 @@ async function renderAudio(song) {
 }
 $("#audio-add").addEventListener("click", () => $("#audio-input").click());
 $("#audio-input").addEventListener("change", async event => {
-  if (profile?.role !== "admin" || !currentSong()) return;
+  if (!isManager() || !currentSong()) return;
   if (!event.target.files.length) return;
   const song = currentSong();
   try {
@@ -957,23 +1003,15 @@ async function savePersonalProfile(name, next, createOnly, expectedVersion) {
     if (!createOnly || !account.profile) { account.profile = next; account.version++; }
     return account;
   }
-  let password;
-  if (createOnly && next.role === "admin") {
-    const capabilityUrl = new URL(apiUrl);
-    capabilityUrl.searchParams.set("action", "capabilities");
-    const capabilityResponse = await fetchPersonal(capabilityUrl.href, { cache: "no-store" });
-    if (!capabilityResponse.ok) throw new Error(`O serviço respondeu ${capabilityResponse.status}.`);
-    const capabilities = await capabilityResponse.json();
-    if (capabilities.error) throw new Error(capabilities.error);
-    if (capabilities.fixedRoles !== true) throw new Error("Atualize e reimplante o Apps Script antes de criar um líder.");
-    password = prompt("Senha administrativa para criar um líder:") || "";
-    if (!password) throw new Error("Informe a senha administrativa para criar um líder.");
-  }
+  const credentials = next.role === "admin" ? await leaderCredentials(next) : {};
   const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action: "personalProfile", name: personalName(name), profile: next, createOnly, expectedVersion, password }) });
+    body: JSON.stringify({ action: "personalProfile", name: personalName(name), profile: next, createOnly, expectedVersion, ...credentials }) });
   if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
   const result = await response.json();
-  if (result.error) throw new Error(result.error);
+  if (result.error) {
+    if (/acesso exclusivo do líder/i.test(result.error)) clearLeaderSession(next);
+    throw new Error(result.error);
+  }
   if (!validPersonal(result, name) || !result.profile) throw new Error("Resposta inválida do serviço de perfis.");
   return result;
 }
@@ -987,11 +1025,13 @@ async function renamePersonalProfile(oldName, name, next, expectedVersion, desti
     persist(personalKey(name), renamed);
     return renamed;
   }
+  const credentials = next.role === "admin" ? await leaderCredentials({ ...next, name: oldName }) : {};
   const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action: "personalRename", oldName: personalName(oldName), name, profile: next, expectedVersion }) });
+    body: JSON.stringify({ action: "personalRename", oldName: personalName(oldName), name, profile: next, expectedVersion, ...credentials }) });
   if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
   const result = await response.json();
   if (result.error) {
+    if (/acesso exclusivo do líder/i.test(result.error)) clearLeaderSession(next);
     if (/ação inválida/i.test(result.error)) throw new Error("Atualize e reimplante o Apps Script para permitir a troca do usuário de acesso.");
     throw new Error(result.error);
   }
@@ -1019,16 +1059,17 @@ async function loadPersonal() {
     let result = await fetchPersonalAccount(name);
     if (readId !== personalReadId || !validProfile(profile) || personalName(profile.name) !== name) return false;
     if (!result.profile) result = await savePersonalProfile(name, profile, true, result.version);
+    if (result.profile?.role === "admin") await leaderCredentials(result.profile);
     if (readId !== personalReadId || !validProfile(profile) || personalName(profile.name) !== name) return false;
     if (JSON.stringify(result.profile) !== JSON.stringify(profile)) {
       persist(KEYS.profile, result.profile);
       profile = result.profile;
-      applyProfile();
     }
+    applyProfile();
     persist(personalKey(name), result);
     personal = result;
     personalAvailable = true;
-    personalStatus("Repertório sincronizado por nome, sem senha. Qualquer pessoa com o mesmo nome pode acessá-lo.");
+    personalStatus("Repertório sincronizado por nome. Os dados podem ser consultados por outras pessoas.");
     if (!$("#repertoire-view").hidden) renderSetlist();
     return true;
   } catch (error) {
@@ -1049,11 +1090,15 @@ async function updatePersonal(action, data) {
   try {
     let updated;
     if (apiUrl) {
+      const credentials = profile.role === "admin" ? await leaderCredentials() : {};
       const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action, name, ...data }) });
+        body: JSON.stringify({ action, name, ...data, ...credentials }) });
       if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
       updated = await response.json();
-      if (updated.error) throw new Error(updated.error);
+      if (updated.error) {
+        if (/acesso exclusivo do líder/i.test(updated.error)) clearLeaderSession();
+        throw new Error(updated.error);
+      }
       if (!validPersonal(updated, name)) throw new Error("Resposta inválida do serviço de repertórios.");
     } else {
       updated = structuredClone(personal);
@@ -1134,16 +1179,15 @@ async function postSchedule(body) {
   return normalizeSchedule(result);
 }
 async function postAdmin(body) {
-  if (profile?.role !== "admin") throw new Error("Somente o perfil de líder pode administrar cadastros.");
+  if (!isManager()) throw new Error("Somente líder ou sublíder pode administrar cadastros.");
   if (!apiUrl) throw new Error("Configure o Apps Script para administrar cadastros compartilhados.");
-  schedulePassword ||= prompt("Senha de líder configurada no Apps Script:") || "";
-  if (!schedulePassword) throw new Error("Informe a senha de líder para administrar cadastros.");
+  const credentials = await leaderCredentials();
   const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ ...body, password: schedulePassword }) });
+    body: JSON.stringify({ ...body, ...credentials }) });
   if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
   const result = await response.json();
   if (result.error) {
-    if (/senha/i.test(result.error)) schedulePassword = "";
+    if (/acesso exclusivo do líder/i.test(result.error)) clearLeaderSession();
     if (/ação inválida/i.test(result.error)) throw new Error("Atualize e reimplante o Apps Script para administrar cadastros.");
     throw new Error(result.error);
   }
@@ -1181,15 +1225,12 @@ async function updateSchedule(kind, data) {
     let updated;
     if (apiUrl) {
       if (!scheduleSupportsRepertoires) throw new Error("Atualize e reimplante o Apps Script e conecte-se à escala antes de salvar.");
-      if (kind === "save") {
-        schedulePassword ||= prompt("Senha de líder configurada no Apps Script:") || "";
-        if (!schedulePassword) throw new Error("Informe a senha de líder para salvar a escala.");
-      }
+      const credentials = kind === "save" ? await leaderCredentials() : {};
       try {
-        updated = await postSchedule({ action: kind, ...data, password: kind === "save" ? schedulePassword : undefined });
+        updated = await postSchedule({ action: kind, ...data, ...credentials });
       } catch (error) {
         if (kind === "addRepertoire" && /ação inválida/i.test(error.message)) throw new Error("Atualize e reimplante o Apps Script para permitir adições por membros.");
-        if (/senha/i.test(error.message)) schedulePassword = "";
+        if (/acesso exclusivo do líder/i.test(error.message)) clearLeaderSession();
         throw error;
       }
     } else {
@@ -1231,7 +1272,7 @@ async function registerMember() {
   return registered;
 }
 async function saveAdmin(mutator) {
-  if (profile?.role !== "admin") return false;
+  if (!isManager()) return false;
   const next = structuredClone(schedule);
   mutator(next);
   return updateSchedule("save", { expectedVersion: schedule.version, schedule: next });
@@ -1360,7 +1401,7 @@ function renderSchedule() {
     const title = element("strong", "", dateLabel(date));
     header.append(title);
     if (specialDate) header.append(element("span", "date-kind", "Data especial"));
-    if (specialDate && profile?.role === "admin" && !period?.locked) {
+    if (specialDate && isManager() && !period?.locked) {
       header.append(button("Editar descrição", "subtle", async event => {
         if (!scheduleSupportsDescriptions) { notify("Atualize e reimplante o Apps Script para salvar descrições.", "warning"); return; }
         const description = prompt("Descrição da data especial (até 250 caracteres):", schedule.dateDescriptions[date] || "");
@@ -1379,7 +1420,7 @@ function renderSchedule() {
       showPage("repertoire");
       renderSetlist();
     }));
-    if (schedule.dates.includes(date) && profile?.role === "admin") {
+    if (schedule.dates.includes(date) && isManager()) {
       header.append(button("Remover data", "subtle", async event => {
         if (!confirm("Remover esta data especial e sua escala?")) return;
         await runScheduleAction(event.currentTarget, "Removendo data…", "Data especial removida.",
@@ -1395,7 +1436,7 @@ function renderSchedule() {
       const member = members.get(id);
       if (!member) continue;
       const chip = element("span", "member-chip", `${member.name} · ${memberRoles(member).join(", ") || "Membro"}`);
-      if (profile?.role === "admin" && !period?.locked) {
+      if (isManager() && !period?.locked) {
         const removeAssignment = button("×", "", async event => {
           await runScheduleAction(event.currentTarget, "Atualizando…", "Membro removido desta data.",
             () => saveAdmin(next => { next.assignments[date] = assigned.filter(item => item !== id); }));
@@ -1423,7 +1464,7 @@ function renderSchedule() {
     });
     availability.append(input, document.createTextNode(datePassed ? "Data já passou" : votingOpen ? "Posso servir nesta data" : "Votação fechada"));
     row.append(availability);
-    if (profile?.role === "admin" && !period?.locked) {
+    if (isManager() && !period?.locked) {
       const select = document.createElement("select");
       select.setAttribute("aria-label", `Adicionar membro em ${dateLabel(date)}`);
       select.append(new Option("Adicionar membro à escala...", ""));
@@ -1477,7 +1518,7 @@ function renderTeamManagement() {
     const row = element("div", "member-line team-management-row");
     const identity = element("div", "team-person");
     identity.append(element("strong", "", name), element("span", "hint", roles));
-    if (user) identity.append(element("span", "team-state team-state-pending", user.profile.role === "admin" ? "Líder" : "Membro"));
+    if (user) identity.append(element("span", "team-state team-state-pending", user.profile.role === "admin" ? "Líder" : user.profile.role === "subleader" ? "Sublíder" : "Membro"));
     const state = !user ? adminUsersLoaded ? "Na escala · cadastro não localizado" : "Na escala"
       : !user.active ? "Cadastro inativo"
         : member ? "Na escala" : "Cadastro ativo · fora da escala";
@@ -1485,11 +1526,11 @@ function renderTeamManagement() {
       : user.active ? "team-state-pending" : "team-state-off";
     row.append(identity, element("span", `team-state ${stateClass}`, state));
     const actions = element("div", "team-actions");
-    if (user) {
+    if (user && (user.profile.role !== "admin" || profile?.role === "admin")) {
       actions.append(button("Editar perfil", "subtle", () => openAdminUserEditor(user)));
-      actions.append(button(user.active ? "Remover da equipe" : "Reativar", "subtle", event =>
+      if (user.profile.role !== "admin") actions.append(button(user.active ? "Remover da equipe" : "Reativar", "subtle", event =>
         setAdminUserActive(user, !user.active, event.currentTarget)));
-    } else if (profile?.role === "admin") {
+    } else if (!user && isManager()) {
       actions.append(button("Remover da escala", "subtle", event => removeScheduleMember(member, event.currentTarget)));
     }
     if (actions.childElementCount) row.append(actions);
@@ -1497,7 +1538,7 @@ function renderTeamManagement() {
   }
 }
 async function loadAdminUsers() {
-  if (profile?.role !== "admin") return;
+  if (!isManager()) return;
   adminUsersMessage = adminUsersLoaded ? "Atualizando cadastros…" : "Carregando cadastros…";
   renderTeamManagement();
   try {
@@ -1518,18 +1559,20 @@ async function loadAdminUsers() {
     renderTeamManagement();
   }
 }
-function openAdminUserEditor(user) {
+function openAdminUserEditor(user = null) {
   adminUserBeingEdited = user;
-  $("#admin-user-name").value = user.profile.name;
-  $("#admin-user-role").value = user.profile.role;
-  $$("[name=admin-instrument]").forEach(input => { input.checked = user.profile.instruments.includes(input.value); });
-  $$("[name=admin-vocal]").forEach(input => { input.checked = user.profile.vocals.includes(input.value); });
+  $("#admin-user-title").textContent = user ? "Editar cadastro" : "Cadastrar membro";
+  $("#admin-user-name").value = user?.profile.name || "";
+  $("#admin-user-role").value = user?.profile.role || "member";
+  $("#admin-role-leader").disabled = user?.profile.role !== "admin";
+  $("#admin-user-role").disabled = !user || profile?.role !== "admin" || user.profile.role === "admin";
+  $$("[name=admin-instrument]").forEach(input => { input.checked = !!user?.profile.instruments.includes(input.value); });
+  $$("[name=admin-vocal]").forEach(input => { input.checked = !!user?.profile.vocals.includes(input.value); });
   $("#admin-user-error").textContent = "";
   $("#admin-user-dialog").showModal();
 }
 $("#admin-user-form").addEventListener("submit", async event => {
   event.preventDefault();
-  if (!adminUserBeingEdited) return;
   const name = $("#admin-user-name").value.trim();
   const instruments = $$("[name=admin-instrument]:checked").map(input => input.value);
   const vocals = $$("[name=admin-vocal]:checked").map(input => input.value);
@@ -1543,12 +1586,10 @@ $("#admin-user-form").addEventListener("submit", async event => {
   }
   await withButtonBusy(event.submitter || $("#admin-user-form button[type=submit]"), "Salvando cadastro…", async () => {
     try {
-      const result = await postAdmin({
-        action: "adminUpdateUser",
-        name: adminUserBeingEdited.name,
-        expectedVersion: adminUserBeingEdited.version,
+      const result = await postAdmin(adminUserBeingEdited ? {
+        action: "adminUpdateUser", name: adminUserBeingEdited.name, expectedVersion: adminUserBeingEdited.version,
         profile: { ...adminUserBeingEdited.profile, name, role: $("#admin-user-role").value, instruments, vocals }
-      });
+      } : { action: "adminCreateUser", profile: { name, instruments, vocals } });
       if (profile?.id === result.user.profile.id) {
         profile = result.user.profile;
         persist(KEYS.profile, profile);
@@ -1598,6 +1639,7 @@ $("#refresh-schedule").addEventListener("click", event => withButtonBusy(event.c
   await registerMember();
 }));
 $("#refresh-users").addEventListener("click", event => withButtonBusy(event.currentTarget, "Carregando…", loadAdminUsers));
+$("#create-user").addEventListener("click", () => openAdminUserEditor());
 $("#schedule-month").addEventListener("change", renderSchedule);
 $("#save-period").addEventListener("click", async () => {
   const month = $("#schedule-month").value;
