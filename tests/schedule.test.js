@@ -9,11 +9,15 @@ const crypto = require("node:crypto");
 
 function service(initialFiles = {}, initialSheetRows = []) {
   const contents = new Map();
+  let failScheduleWrite = false;
   Object.entries(initialFiles).forEach(([name, value]) => contents.set(name, value));
   const folder = {
     getFilesByName: name => ({ hasNext: () => contents.has(name), next: () => ({
       getBlob: () => ({ getDataAsString: () => contents.get(name) }),
-      setContent: value => { contents.set(name, value); }
+      setContent: value => {
+        if (name === "escala.json" && failScheduleWrite) { failScheduleWrite = false; throw new Error("Falha simulada no Drive"); }
+        contents.set(name, value);
+      }
     }) }),
     createFile: (name, value) => { contents.set(name, value); }
   };
@@ -61,7 +65,7 @@ function service(initialFiles = {}, initialSheetRows = []) {
       setProperty: (key, value) => properties.set(key, value)
     }) },
     DriveApp: { getFolderById: () => folder },
-    SpreadsheetApp: { openById: () => spreadsheet },
+    SpreadsheetApp: { openById: () => spreadsheet, flush: () => {} },
     Utilities: { formatDate: () => "2026-12-01", getUuid: () => crypto.randomUUID(),
       computeHmacSha256Signature: (value, key) => crypto.createHmac("sha256", key).update(value).digest(),
       base64EncodeWebSafe: bytes => Buffer.from(bytes).toString("base64url") },
@@ -75,7 +79,8 @@ function service(initialFiles = {}, initialSheetRows = []) {
     getCapabilities: () => JSON.parse(context.doGet({ parameter: { action: "capabilities" } })),
     getPersonal: name => JSON.parse(context.doGet({ parameter: { action: "personalRepertoire", name } })),
     getUsersSheet: () => sheetRows.map(row => [...row]),
-    getLegacy: name => contents.get(name), setProperty: (key, value) => properties.set(key, value) };
+    getLegacy: name => contents.get(name), setProperty: (key, value) => properties.set(key, value),
+    failNextScheduleWrite: () => { failScheduleWrite = true; } };
 }
 
 test("Apps Script declara suporte a papéis fixos", () => {
@@ -200,7 +205,7 @@ test("repertórios pessoais sincronizam por nome sem alterar repertórios de out
   const removed = api.post({ action: "personalRemove", name: "Pessoa Um", date, session: "morning", id: entry.id });
   assert.deepEqual(removed.repertoires[date].morning, []);
   assert.deepEqual(api.getPersonal("Outra pessoa").repertoires[date].morning, [entry]);
-  assert.match(api.post({ action: "personalSet", name: "Pessoa", date: "2026-12-14", session: "morning", entry }).error, /inválido/);
+  assert.match(api.post({ action: "personalSet", name: "Pessoa", date: "2026-02-30", session: "morning", entry }).error, /inválido/);
   assert.match(api.post({ action: "personalSet", name: "Pessoa", date, session: "morning", entry: { ...entry, capo: 13 } }).error, /inválida/);
   assert.deepEqual(api.get().repertoires, {});
 });
@@ -412,7 +417,7 @@ test("repertórios são salvos por domingo e turno e preservados em clientes ant
   delete saved.repertoires;
   const oldClient = api.post({ action: "save", password: "test-secret", expectedVersion: saved.version, schedule: saved });
   assert.deepEqual(oldClient.repertoires["2026-12-06"], initial.repertoires["2026-12-06"]);
-  oldClient.repertoires["2026-12-07"] = { morning: [], evening: [] };
+  oldClient.repertoires["2026-02-30"] = { morning: [], evening: [] };
   assert.match(api.post({ action: "save", password: "test-secret", expectedVersion: oldClient.version, schedule: oldClient }).error, /Data de repertório/);
   assert.equal(api.get().version, oldClient.version);
 });
@@ -476,11 +481,14 @@ test("prorrogar prazo vencido permite votar sem apagar votos anteriores", () => 
   assert.equal(extended.periods["2026-12"].end, "2026-12-05");
 });
 
-function planningService(schedule) {
+function planningService(schedule, includeMembers = false) {
   const rows = [
     ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)", "ID do perfil", "Repertórios (JSON)", "Ativo"],
     ["Lider.Um", "Lider.Um", 1, "admin", '["Teclado"]', "[]", "leader", "{}", true]
   ];
+  if (includeMembers) schedule.members.forEach(member => rows.push([
+    member.name, member.name, 1, "member", JSON.stringify(member.instruments), JSON.stringify(member.vocals), member.id, "{}", true
+  ]));
   const api = service({ "escala.json": JSON.stringify(schedule) }, rows);
   api.setProperty("LEADER_NAME", "Lider.Um");
   const token = api.post({ action: "leaderLogin", name: "Lider.Um", password: "test-secret" }).token;
@@ -642,7 +650,7 @@ test("cliente antigo salvando visão pública não apaga votos alheios nem escal
 });
 
 test("publicação exige fechamento explícito e permite reabrir período publicado", () => {
-  const { api, manager } = planningService(planningFixture());
+  const { api, manager } = planningService(planningFixture(), true);
   let full = api.post({ action: "adminGetPlanning", ...manager });
   const save = schedule => api.post({ action: "save", ...manager, expectedVersion: schedule.version, schedule });
   full.periods["2026-12"].locked = true;
@@ -658,6 +666,61 @@ test("publicação exige fechamento explícito e permite reabrir período public
   full = save(full);
   assert.equal(full.periods["2026-12"].votingClosed, false);
   assert.ok(!api.post({ action: "availabilitySession", memberId: "one", date: "2026-12-06", session: "morning", available: true }).error);
+});
+
+test("publicar substitui o repertório dos escalados por data e turno, inclusive em data especial", () => {
+  const fixture = planningFixture();
+  fixture.occupations["2026-12-03"] = {
+    morning: [{ memberId: "one", instrument: "Flauta", vocal: "Melodia" }],
+    evening: [{ memberId: "two", instrument: "Baixo", vocal: "" }]
+  };
+  fixture.sharedSongs["2026-12-03"] = { morning: ["both"], evening: [] };
+  fixture.sharedSongTransposes = { "2026-12-03": { morning: { both: 5 }, evening: {} } };
+  const { api, manager } = planningService(fixture, true);
+  const original = { id: "pessoal", transpose: 2, capo: 3 };
+  for (const [name, date, session] of [
+    ["Pessoa.Um", "2026-12-03", "morning"], ["Pessoa.Um", "2026-12-03", "evening"],
+    ["Pessoa.Dois", "2026-12-03", "evening"], ["Pessoa.Um", "2026-12-13", "morning"]
+  ]) {
+    assert.ok(!api.post({ action: "personalSet", name, date, session, entry: original }).error);
+  }
+  let full = api.post({ action: "adminGetPlanning", ...manager });
+  full.periods["2026-12"].votingClosed = true;
+  full.periods["2026-12"].locked = true;
+  full = api.post({ action: "save", ...manager, expectedVersion: full.version, schedule: full });
+  assert.ok(!full.error, full.error);
+  const first = api.getPersonal("Pessoa.Um").repertoires;
+  const second = api.getPersonal("Pessoa.Dois").repertoires;
+  assert.deepEqual(first["2026-12-03"].morning, [{ id: "both", transpose: 5, capo: 0 }]);
+  assert.deepEqual(first["2026-12-03"].evening, [original]);
+  assert.deepEqual(first["2026-12-13"].morning, [original]);
+  assert.deepEqual(second["2026-12-03"].evening, []);
+});
+
+test("publicação não altera escala nem repertórios quando falta cadastro de integrante", () => {
+  const { api, manager } = planningService(planningFixture());
+  const before = api.post({ action: "adminGetPlanning", ...manager });
+  const next = structuredClone(before);
+  next.periods["2026-12"].votingClosed = true;
+  next.periods["2026-12"].locked = true;
+  assert.match(api.post({ action: "save", ...manager, expectedVersion: before.version, schedule: next }).error, /cadastro ativo/);
+  const after = api.post({ action: "adminGetPlanning", ...manager });
+  assert.equal(after.version, before.version);
+  assert.equal(after.periods["2026-12"].locked, false);
+});
+
+test("falha ao gravar escala restaura os repertórios pessoais anteriores", () => {
+  const { api, manager } = planningService(planningFixture(), true);
+  const entry = { id: "pessoal", transpose: 2, capo: 3 };
+  api.post({ action: "personalSet", name: "Pessoa.Um", date: "2026-12-06", session: "morning", entry });
+  const before = api.getPersonal("Pessoa.Um");
+  const schedule = api.post({ action: "adminGetPlanning", ...manager });
+  schedule.periods["2026-12"].votingClosed = true;
+  schedule.periods["2026-12"].locked = true;
+  api.failNextScheduleWrite();
+  assert.match(api.post({ action: "save", ...manager, expectedVersion: schedule.version, schedule }).error, /repertórios foram restaurados/);
+  assert.deepEqual(api.getPersonal("Pessoa.Um"), before);
+  assert.equal(api.post({ action: "adminGetPlanning", ...manager }).periods["2026-12"].locked, false);
 });
 
 test("ocupações e links aceitam funções combinadas e rejeitam dados inválidos explicitamente", () => {
@@ -721,7 +784,7 @@ test("repertório compartilhado só é público e importável após publicação
     "2027-01-03": { morning: [publicEntry], evening: [] },
     "2027-02-07": { morning: [noPeriodEntry], evening: [] }
   };
-  const { api, manager } = planningService(fixture);
+  const { api, manager } = planningService(fixture, true);
   const oldCopy = { ...privateEntry, capo: 4 };
   const local = { id: "local", transpose: 0, capo: 3 };
   api.post({ action: "personalSet", name: "Pessoa", date: "2026-12-06", session: "morning", entry: oldCopy });
@@ -790,7 +853,7 @@ test("quinto domingo permite apenas voto da manhã e exige equipes iguais ao pub
     morning: [{ memberId: "one", instrument: "Flauta", vocal: "Melodia" }],
     evening: [{ memberId: "two", instrument: "Baixo", vocal: "" }]
   };
-  const { api, manager } = planningService(fixture);
+  const { api, manager } = planningService(fixture, true);
   const vote = session => api.post({ action: "availabilitySession", memberId: "one", date: "2026-11-29", session, available: true });
   assert.match(vote("evening").error, /somente na manhã/);
   assert.ok(!vote("morning").error);
@@ -814,7 +877,7 @@ test("quinto domingo permite apenas voto da manhã e exige equipes iguais ao pub
 test("datas especiais antigas sem horário permanecem, mas precisam ser revisadas antes de publicar", () => {
   const fixture = planningFixture();
   delete fixture.rehearsalTimes;
-  const { api, manager } = planningService(fixture);
+  const { api, manager } = planningService(fixture, true);
   let full = api.post({ action: "adminGetPlanning", ...manager });
   const save = schedule => api.post({ action: "save", ...manager, expectedVersion: schedule.version, schedule });
   full.periods["2026-12"].votingClosed = true;

@@ -18,7 +18,7 @@ test("repertório apresenta contagem, ordem e ajustes do turno selecionado", () 
   const nodes = {
     "#setlist-list": node("div"), "#setlist-count": node("span"),
     "#repertoire-date": { value: "2026-12-13" },
-    "#legacy-setlist-list": node("div"), "#legacy-setlist": {}, "#shared-repertoire-legacy": {}
+    "#legacy-setlist-list": node("div"), "#legacy-setlist": {}, "#shared-repertoire-legacy": {}, "#shared-occupation": {}
   };
   let entries = [
     { id: "one", transpose: 2, capo: 3 },
@@ -29,7 +29,6 @@ test("repertório apresenta contagem, ordem e ajustes do turno selecionado", () 
     element: node,
     button: (text, className) => node("button", className, text),
     repertoireSession: "morning",
-    renderSharedProgram() {},
     repertoireEntries: () => entries,
     renderRepertoireChoices() {},
     songs: [{ id: "one", title: "Canção", artist: "Artista", key: "C" }],
@@ -42,7 +41,7 @@ test("repertório apresenta contagem, ordem e ajustes do turno selecionado", () 
   vm.createContext(context);
   vm.runInContext(render[0], context);
   context.renderSetlist();
-  assert.equal(nodes["#setlist-count"].textContent, "2 músicas pessoais");
+  assert.equal(nodes["#setlist-count"].textContent, "2 músicas");
   const [first, second] = nodes["#setlist-list"].children;
   assert.equal(first.children[0].textContent, "01");
   assert.equal(first.children[1].children[0].textContent, "Canção");
@@ -50,7 +49,7 @@ test("repertório apresenta contagem, ordem e ajustes do turno selecionado", () 
   assert.match(second.children[1].textContent, /Música indisponível/);
   entries = [];
   context.renderSetlist();
-  assert.equal(nodes["#setlist-count"].textContent, "0 músicas pessoais");
+  assert.equal(nodes["#setlist-count"].textContent, "0 músicas");
   assert.equal(nodes["#setlist-list"].children[0].className, "setlist-empty");
 });
 
@@ -115,53 +114,60 @@ test("seleção de tom respeita a tonalidade original e não inventa tom ausente
   assert.match(select.children[0].label, /Apps Script/);
 });
 
-test("repertório compartilhado oculta rascunho dos membros e mostra sua função após publicar", () => {
+test("modo culto encontra a próxima data publicada do integrante e preserva os dois turnos", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
-  const render = source.match(/function renderSharedProgram\(date, session\) \{[\s\S]*?\n\}/);
-  assert.ok(render);
-  const node = (tag, className = "", textContent = "") => ({
-    tag, className, textContent, children: [],
-    append(...children) { this.children.push(...children); },
-    replaceChildren() { this.children = []; }
-  });
-  const nodes = { "#shared-program": node("div"), "#shared-program-list": node("div"), "#shared-occupation": node("p"),
-    "#present-shared-program": node("button") };
+  const next = source.match(/function nextAssignedSessions\(fromDate, memberId\) \{[\s\S]*?\n\}/);
+  assert.ok(next);
   const context = {
-    $: selector => nodes[selector],
-    element: node,
-    button: (text, className, click) => Object.assign(node("button", className, text), { click }),
-    profile: { id: "ana" },
-    isManager: () => false,
     sessionEnabled: () => true,
-    songs: [{ id: "song", title: "Canção", key: "C" }],
-    transposeKey: (key, steps) => `${key}+${steps}`,
-    selectSong: (...args) => { context.opened = args; },
     schedule: {
-      periods: { "2026-12": { locked: false } },
-      occupations: { "2026-12-20": { morning: [{ memberId: "ana", instrument: "Teclado", vocal: "Melodia" }], evening: [] } },
-      sharedSongs: { "2026-12-20": { morning: ["song"], evening: [] } },
-      sharedSongTransposes: { "2026-12-20": { morning: { song: 3 }, evening: {} } }
+      periods: { "2026-12": { locked: true }, "2027-01": { locked: false } },
+      occupations: {
+        "2026-12-13": { morning: [{ memberId: "ana" }], evening: [] },
+        "2026-12-20": { morning: [{ memberId: "bia" }], evening: [] },
+        "2026-12-24": { morning: [{ memberId: "ana" }], evening: [{ memberId: "ana" }] },
+        "2027-01-03": { morning: [{ memberId: "ana" }], evening: [] }
+      }
     }
   };
   vm.createContext(context);
-  const entry = source.match(/function sharedProgramEntry\(date, session, id\) \{[\s\S]*?\n\}/);
-  const entries = source.match(/function sharedProgramEntries\(date, session\) \{[\s\S]*?\n\}/);
-  assert.ok(entry && entries);
-  vm.runInContext([render[0], entry[0], entries[0]].join("\n"), context);
-  context.renderSharedProgram("2026-12-20", "morning");
-  assert.equal(nodes["#shared-program"].hidden, true);
-  assert.equal(nodes["#shared-program-list"].children.length, 0);
-  context.schedule.periods["2026-12"].locked = true;
-  context.renderSharedProgram("2026-12-20", "morning");
-  assert.equal(nodes["#shared-program"].hidden, false);
-  assert.match(nodes["#shared-occupation"].textContent, /Teclado \+ Melodia/);
-  assert.equal(nodes["#shared-program-list"].children[0].children[0].textContent, "Canção");
-  assert.equal(nodes["#shared-program-list"].children[0].children[1].textContent, "Tom: C+3");
-  nodes["#shared-program-list"].children[0].children[0].click();
-  assert.equal(context.opened[1].transpose, 3);
-  assert.equal(context.opened[1].capo, 0);
-  assert.equal(context.sharedProgramEntries("2026-12-20", "morning")[0].transpose, 3);
-  assert.equal(context.sharedProgramEntry("2026-12-20", "evening", "song").transpose, 0);
-  context.renderSharedProgram("2026-12-20", "evening");
-  assert.match(nodes["#shared-occupation"].textContent, /Não escalado/);
+  vm.runInContext(next[0], context);
+  const result = context.nextAssignedSessions("2026-12-18", "ana");
+  assert.equal(result.date, "2026-12-24");
+  assert.equal(JSON.stringify(result.sessions), JSON.stringify(["morning", "evening"]));
+  assert.equal(context.nextAssignedSessions("2026-12-25", "ana"), null);
+  assert.equal(context.nextAssignedSessions("2026-12-18", "bia").date, "2026-12-20");
+});
+
+test("modo culto abre o turno único e pede escolha quando há dois", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const listener = source.match(/\$\("#nav-cult"\)\.addEventListener\("click", async \(\) => \{[\s\S]*?\n\}\);/);
+  assert.ok(listener);
+  const nodes = {
+    "#nav-cult": { addEventListener(type, handler) { this.click = handler; } },
+    "#cult-date": {}, "#cult-date-label": {}, "#cult-session": {},
+    "#cult-dialog": { showModal() { this.opened = true; } }
+  };
+  let next = { date: "2026-12-20", sessions: ["evening"] };
+  const context = {
+    $: selector => nodes[selector],
+    loadSchedule: async () => true,
+    loadPersonal: async () => true,
+    scheduleSupportsPersonalSync: true,
+    nextAssignedSessions: () => next,
+    today: () => "2026-12-18",
+    dateLabel: date => date,
+    profile: { id: "ana" },
+    openCultRepertoire: (date, session) => { context.opened = [date, session]; },
+    notify() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(listener[0], context);
+  await nodes["#nav-cult"].click();
+  assert.deepEqual(context.opened, ["2026-12-20", "evening"]);
+  next = { date: "2026-12-24", sessions: ["morning", "evening"] };
+  await nodes["#nav-cult"].click();
+  assert.equal(nodes["#cult-dialog"].opened, true);
+  assert.equal(nodes["#cult-date"].value, "2026-12-24");
+  assert.equal(nodes["#cult-session"].value, "morning");
 });

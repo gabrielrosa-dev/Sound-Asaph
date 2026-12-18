@@ -70,12 +70,11 @@
                 <button type="button" class="subtle active" data-session="morning" aria-pressed="true">☀ <span>Manhã</span></button><button type="button" class="subtle" data-session="evening" aria-pressed="false">☾ <span>Noite</span></button>
               </div></div>
             </div>
-            <p class="hint">Escolha a data e o turno. O repertório pessoal é organizado por domingo.</p>
+            <p class="hint">Escolha a data e o turno para consultar seu repertório.</p>
           </section>
           <section class="card repertoire-list-card" aria-labelledby="repertoire-list-title">
             <div class="card-heading"><div><p class="eyebrow">ORDEM DO CULTO</p><h2 id="repertoire-list-title">Músicas do turno</h2></div><span id="setlist-count" class="list-count" aria-live="polite"></span></div>
-            <div id="shared-program" hidden><h3>Músicas da escala</h3><p id="shared-occupation" class="hint"></p><div id="shared-program-list"></div><button id="present-shared-program" class="subtle" type="button" hidden>⛶ Apresentar músicas da escala</button></div>
-            <h3>Meu repertório pessoal</h3>
+            <p id="shared-occupation" class="repertoire-occupation" hidden></p>
             <button id="repertoire-go-catalog" class="text-button repertoire-add-link" type="button">＋ Adicionar pelo catálogo</button>
             <div id="setlist-list"></div>
             <button id="present-setlist" class="primary" type="button">⛶ Apresentar repertório</button>
@@ -219,8 +218,8 @@
     <p id="editor-error" class="error" role="alert"></p>
   </form></dialog>
 
-  <dialog id="add-to-repertoire"><div class="dialog-body"><div class="dialog-heading"><h2>Adicionar ao repertório</h2><button class="icon-button" type="button" data-close="add-to-repertoire" aria-label="Fechar">✕</button></div><label>Domingo <input id="add-date-repertoire" type="date"></label><label>Turno <select id="add-session"><option value="morning">Manhã</option><option value="evening">Noite</option></select></label><p class="hint">O tom e o capotraste escolhidos serão salvos para este turno.</p><button id="confirm-add-repertoire" class="primary" type="button">Salvar no repertório</button></div></dialog>
-  <dialog id="cult-dialog"><div class="dialog-body"><div class="dialog-heading"><h2>Modo culto</h2><button class="icon-button" type="button" data-close="cult-dialog" aria-label="Fechar">✕</button></div><label>Domingo <input id="cult-date" type="date"></label><label>Turno <select id="cult-session"><option value="morning">Manhã</option><option value="evening">Noite</option></select></label><button id="start-cult" class="primary" type="button">Abrir repertório</button></div></dialog>
+  <dialog id="add-to-repertoire"><div class="dialog-body"><div class="dialog-heading"><h2>Adicionar ao repertório</h2><button class="icon-button" type="button" data-close="add-to-repertoire" aria-label="Fechar">✕</button></div><label>Data <input id="add-date-repertoire" type="date"></label><label>Turno <select id="add-session"><option value="morning">Manhã</option><option value="evening">Noite</option></select></label><p class="hint">O tom e o capotraste escolhidos serão salvos para este turno.</p><button id="confirm-add-repertoire" class="primary" type="button">Salvar no repertório</button></div></dialog>
+  <dialog id="cult-dialog"><div class="dialog-body"><div class="dialog-heading"><h2>Escolha o turno</h2><button class="icon-button" type="button" data-close="cult-dialog" aria-label="Fechar">✕</button></div><p id="cult-date-label" class="hint"></p><input id="cult-date" type="hidden"><label>Turno <select id="cult-session"><option value="morning">Manhã</option><option value="evening">Noite</option></select></label><button id="start-cult" class="primary" type="button">Abrir repertório</button></div></dialog>
   <div id="presentation" class="presentation" hidden><div class="presentation-bar"><button id="present-prev" type="button">←</button><span id="present-position"></span><button id="present-next" type="button">→</button><button id="present-font-down" type="button">A−</button><button id="present-font-up" type="button">A＋</button><button id="present-scroll" type="button">▶ Rolagem</button><button id="present-close" type="button" aria-label="Sair do modo culto">✕</button></div><article id="present-content"></article></div>
 </body>
 </html>

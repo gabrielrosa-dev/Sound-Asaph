@@ -19,7 +19,7 @@ test("cópias pessoais usam o nome e a origem, validando data, perfil e ajustes"
     INSTRUMENTS: ["Teclado"], VOCALS: ["Tenor"]
   };
   vm.createContext(context);
-  vm.runInContext(["validProfile", "isSunday", "personalName", "personalKey", "validPersonal"].map(extract).join("\n"), context);
+  vm.runInContext(["validProfile", "validDate", "isSunday", "personalName", "personalKey", "validPersonal"].map(extract).join("\n"), context);
   assert.equal(context.personalKey("  PESSOA   UM "), context.personalKey("pessoa um"));
   assert.notEqual(context.personalKey("pessoa um"), context.personalKey("pessoa um", "local"));
   assert.notEqual(context.personalKey("pessoa um"), context.personalKey("outra pessoa"));

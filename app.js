@@ -75,6 +75,7 @@ let scheduleSupportsRepertoires = !apiUrl;
 let scheduleSupportsDescriptions = !apiUrl;
 let scheduleSupportsPlanning = !apiUrl;
 let scheduleSupportsSharedKeys = !apiUrl;
+let scheduleSupportsPersonalSync = !apiUrl;
 let toastTimer;
 
 function readStored(key, fallback) {
@@ -710,9 +711,13 @@ function renderSetlist() {
   list.replaceChildren();
   const date = $("#repertoire-date").value;
   const session = repertoireSession;
-  renderSharedProgram(date, session);
   const selected = repertoireEntries(date, session);
-  $("#setlist-count").textContent = `${selected.length} ${selected.length === 1 ? "música pessoal" : "músicas pessoais"}`;
+  const published = schedule.periods?.[date.slice(0, 7)]?.locked === true;
+  const assigned = published && schedule.occupations?.[date]?.[session]?.find(item => item.memberId === profile?.id);
+  const occupation = assigned ? [assigned.instrument, assigned.vocal].filter(Boolean).join(" + ") : "";
+  $("#shared-occupation").hidden = !assigned;
+  $("#shared-occupation").textContent = assigned ? `Sua ocupação: ${occupation}` : "";
+  $("#setlist-count").textContent = `${selected.length} ${selected.length === 1 ? "música" : "músicas"}`;
   if (!selected.length) {
     const empty = element("div", "setlist-empty");
     empty.append(element("span", "setlist-empty-icon", "♫"), element("strong", "", "Seu repertório começa aqui"),
@@ -727,12 +732,20 @@ function renderSetlist() {
       const open = button("", "setlist-song", () => selectSong(song.id, entry, true));
       const details = [song.artist || song.folder || "Cifra", `Tom ${transposeKey(song.key, entry.transpose || 0)}`];
       if (entry.capo) details.push(`Capo ${entry.capo}`);
-      const visibleRole = schedule.periods?.[date.slice(0, 7)]?.locked || (schedule.occupations && isManager());
-      const assigned = visibleRole && schedule.occupations?.[date]?.[session]?.find(item => item.memberId === profile?.id);
-      if (assigned) details.push(`Ocupação: ${[assigned.instrument, assigned.vocal].filter(Boolean).join(" + ")}`);
       open.append(element("strong", "", song.title), element("span", "", details.join(" · ")));
       row.append(open);
     } else row.append(element("span", "setlist-unavailable", `Música indisponível neste aparelho (${entry.id}). Atualize o catálogo.`));
+    if (assigned && (schedule.sharedSongs?.[date]?.[session] || []).includes(entry.id)) {
+      const links = schedule.songLinks?.[entry.id] || {};
+      const linkGroup = element("div", "setlist-links");
+      for (const [url, label] of [[links.youtube, "Vídeo"], [links.slides, "Slides"]]) {
+        if (!url || !validSharedLink(url)) continue;
+        const link = element("a", "text-button", label);
+        link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
+        linkGroup.append(link);
+      }
+      if (linkGroup.childElementCount) row.append(linkGroup);
+    }
     row.append(button("Remover", "subtle setlist-remove", async () => {
       await updatePersonal("personalRemove", { date, session, id: entry.id });
       renderSetlist(); renderCatalog();
@@ -755,57 +768,16 @@ function renderSetlist() {
   }
   $("#shared-repertoire-legacy").hidden = !previousRepertoireEntries(date, session).length;
 }
-function renderSharedProgram(date, session) {
-  const container = $("#shared-program");
-  const list = $("#shared-program-list");
-  list.replaceChildren();
-  const published = schedule.periods[date.slice(0, 7)]?.locked === true;
-  container.hidden = (!published && !isManager()) || !sessionEnabled(date, session);
-  if (container.hidden) return;
-  const role = (schedule.occupations[date]?.[session] || []).find(item => item.memberId === profile?.id);
-  const occupation = role ? [role.instrument, role.vocal].filter(Boolean).join(" + ") : "Não escalado neste turno";
-  $("#shared-occupation").textContent = `Sua ocupação: ${occupation}${published ? "" : " · prévia da liderança"}`;
-  const ids = schedule.sharedSongs[date]?.[session] || [];
-  $("#present-shared-program").hidden = !ids.length;
-  if (!ids.length) list.append(element("p", "hint", "Nenhuma música definida para este turno."));
-  for (const id of ids) {
-    const song = songs.find(item => item.id === id);
-    const row = element("div", "shared-song");
-    const entry = sharedProgramEntry(date, session, id);
-    if (song) {
-      row.append(button(song.title, "text-button", () => selectSong(id, entry, true)));
-      row.append(element("span", "hint", `Tom: ${transposeKey(song.key, entry.transpose)}`));
-    }
-    else row.append(element("span", "hint", `Música indisponível neste aparelho (${id}).`));
-    row.append(element("span", "hint", occupation));
-    const links = schedule.songLinks?.[id] || {};
-    for (const [url, label] of [[links.youtube, "Vídeo"], [links.slides, "Slides"]]) {
-      if (!url || !validSharedLink(url)) continue;
-      const link = element("a", "text-button", label);
-      link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
-      row.append(link);
-    }
-    list.append(row);
-  }
-}
 function sharedProgramEntry(date, session, id) {
   const values = schedule.sharedSongTransposes?.[date]?.[session];
   const transpose = values && Object.prototype.hasOwnProperty.call(values, id) ? values[id] : 0;
   return { id, transpose, capo: 0 };
 }
-function sharedProgramEntries(date, session) {
-  return (schedule.sharedSongs[date]?.[session] || []).map(id => sharedProgramEntry(date, session, id));
-}
-$("#present-shared-program").addEventListener("click", () => {
-  const date = $("#repertoire-date").value;
-  if (!isManager() && !schedule.periods[date.slice(0, 7)]?.locked) return;
-  openPresentation(sharedProgramEntries(date, repertoireSession));
-});
 $("#repertoire-back-schedule").addEventListener("click", () => showPage("schedule"));
 $("#repertoire-go-catalog").addEventListener("click", () => showPage("catalog"));
 $("#copy-shared-repertoire").addEventListener("click", async () => {
   const date = $("#repertoire-date").value;
-  if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
+  if (!validDate(date)) { notify("Escolha uma data válida."); return; }
   if (await updatePersonal("personalImportShared", { date, session: repertoireSession,
     entries: previousRepertoireEntries(date, repertoireSession) })) {
     renderSetlist();
@@ -828,17 +800,19 @@ function previousRepertoireEntries(date, session) {
     ...(Array.isArray(localEntries) ? localEntries : [])];
   return entries.filter((entry, index) => entries.findIndex(item => item.id === entry.id) === index);
 }
-function isSunday(value) {
+function validDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T12:00:00`);
   const [year, month, day] = value.split("-").map(Number);
-  return !Number.isNaN(date.getTime()) && date.getFullYear() === year && date.getMonth() + 1 === month &&
-    date.getDate() === day && date.getDay() === 0;
+  return !Number.isNaN(date.getTime()) && date.getFullYear() === year && date.getMonth() + 1 === month && date.getDate() === day;
+}
+function isSunday(value) {
+  return validDate(value) && new Date(`${value}T12:00:00`).getDay() === 0;
 }
 $("#confirm-add-repertoire").addEventListener("click", async () => {
   const date = $("#add-date-repertoire").value;
   const session = $("#add-session").value;
-  if (!isSunday(date)) { notify("Escolha uma data de domingo.", "warning"); return; }
+  if (!validDate(date)) { notify("Escolha uma data válida.", "warning"); return; }
   const entry = { id: currentId, transpose, capo: Number($("#capo").value) };
   await withButtonBusy($("#confirm-add-repertoire"), "Salvando no repertório…", async () => {
     const saved = await updatePersonal("personalSet", { date, session, entry });
@@ -873,21 +847,45 @@ $("#repertoire-sessions").addEventListener("click", event => {
   setRepertoireSession(target.dataset.session);
   renderSetlist();
 });
+function nextAssignedSessions(fromDate, memberId) {
+  for (const date of Object.keys(schedule.occupations).sort()) {
+    if (date < fromDate || !schedule.periods[date.slice(0, 7)]?.locked) continue;
+    const sessions = ["morning", "evening"].filter(session =>
+      sessionEnabled(date, session) && (schedule.occupations[date][session] || []).some(item => item.memberId === memberId));
+    if (sessions.length) return { date, sessions };
+  }
+  return null;
+}
+function openCultRepertoire(date, session) {
+  $("#repertoire-date").value = date;
+  setRepertoireSession(session);
+  renderSetlist();
+  return openPresentation(repertoireEntries(date, session));
+}
 $("#nav-cult").addEventListener("click", async () => {
-  await loadSchedule();
-  await loadPersonal();
-  $("#cult-date").value = $("#repertoire-date").value;
-  $("#cult-session").value = repertoireSession;
+  if (!await loadSchedule() || !await loadPersonal()) {
+    notify("Não foi possível atualizar a escala e o repertório. Verifique a conexão.", "error");
+    return;
+  }
+  if (!scheduleSupportsPersonalSync) {
+    notify("Atualize e reimplante o Apps Script para sincronizar o repertório da escala.", "warning");
+    return;
+  }
+  const next = nextAssignedSessions(today(), profile.id);
+  if (!next) { notify("Você não possui uma próxima escala publicada.", "info"); return; }
+  if (next.sessions.length === 1) {
+    openCultRepertoire(next.date, next.sessions[0]);
+    return;
+  }
+  $("#cult-date").value = next.date;
+  $("#cult-date-label").textContent = `Você está escalado nos dois turnos de ${dateLabel(next.date)}.`;
+  $("#cult-session").value = next.sessions[0];
   $("#cult-dialog").showModal();
 });
 $("#start-cult").addEventListener("click", () => {
   const date = $("#cult-date").value;
-  if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
-  $("#repertoire-date").value = date;
-  setRepertoireSession($("#cult-session").value);
-  renderSetlist();
-  const entries = repertoireEntries(date, $("#cult-session").value);
-  if (openPresentation(entries)) $("#cult-dialog").close();
+  if (!validDate(date)) { notify("Escolha uma data válida."); return; }
+  if (openCultRepertoire(date, $("#cult-session").value)) $("#cult-dialog").close();
 });
 
 function stopScroll() {
@@ -957,7 +955,7 @@ function closePresentation() {
 $("#presentation-button").addEventListener("click", () => openPresentation([{ id: currentId, transpose, capo: Number($("#capo").value) }]));
 $("#present-setlist").addEventListener("click", () => {
   const date = $("#repertoire-date").value;
-  if (!isSunday(date)) { notify("Escolha uma data de domingo."); return; }
+  if (!validDate(date)) { notify("Escolha uma data válida."); return; }
   openPresentation(repertoireEntries(date, repertoireSession));
 });
 $("#present-close").addEventListener("click", closePresentation);
@@ -1144,7 +1142,7 @@ function validPersonal(value, name) {
       !value.repertoires || typeof value.repertoires !== "object" || Array.isArray(value.repertoires) ||
       (value.profile !== null && (!validProfile(value.profile) || personalName(value.profile.name) !== personalName(name)))) return false;
   return Object.entries(value.repertoires).every(([date, day]) =>
-    isSunday(date) && day && typeof day === "object" && ["morning", "evening"].every(session => {
+    validDate(date) && day && typeof day === "object" && ["morning", "evening"].every(session => {
       if (!Array.isArray(day[session]) || day[session].length > 200) return false;
       const ids = new Set();
       return day[session].every(entry => {
@@ -1432,11 +1430,12 @@ async function loadSchedule() {
   if (!apiUrl) {
     scheduleStatus("Modo local: esta escala existe apenas neste aparelho. Configure o Apps Script para compartilhar.", "warning");
     renderSchedule();
-    return;
+    return true;
   }
   const readId = ++scheduleReadId;
   const actorId = profile?.id || "";
   const manager = isManager();
+  let loaded = false;
   scheduleStatus("Carregando a escala compartilhada…", "loading");
   try {
     let result;
@@ -1456,9 +1455,11 @@ async function loadSchedule() {
       Object.prototype.hasOwnProperty.call(result, "availabilityBySession") &&
       Object.prototype.hasOwnProperty.call(result, "rehearsalTimes");
     scheduleSupportsSharedKeys = Object.prototype.hasOwnProperty.call(result, "sharedSongTransposes");
+    scheduleSupportsPersonalSync = result.personalScheduleSync === true;
     if (!scheduleSupportsPlanning) throw new Error("Atualize e reimplante o Apps Script para usar os horários de ensaio.");
     cacheSchedule(normalizeSchedule(result));
     schedulePlanningActor = manager ? actorId : "";
+    loaded = true;
     scheduleStatus(scheduleSupportsRepertoires ? "Escala compartilhada atualizada. Alterações exigem conexão." : "Atualize e reimplante o Apps Script antes de salvar repertórios ou perfis com vários vocais.", scheduleSupportsRepertoires ? "success" : "warning");
   } catch (error) {
     if (readId !== scheduleReadId || profile?.id !== actorId || isManager() !== manager) return;
@@ -1467,10 +1468,43 @@ async function loadSchedule() {
     scheduleSupportsDescriptions = false;
     scheduleSupportsPlanning = false;
     scheduleSupportsSharedKeys = false;
+    scheduleSupportsPersonalSync = false;
     console.error("Falha ao carregar escala compartilhada.", error);
     scheduleStatus(`Sem acesso à escala compartilhada: ${error.message}. Exibindo a última cópia local; alterações não serão enviadas offline.`, "error");
   }
   renderSchedule();
+  return loaded;
+}
+function prepareLocalPublishedRepertoires(next) {
+  const months = Object.keys(next.periods).filter(month => next.periods[month].locked && !schedule.periods[month]?.locked);
+  const changes = new Map();
+  for (const date of Object.keys(next.occupations)) {
+    if (!months.includes(date.slice(0, 7))) continue;
+    for (const session of ["morning", "evening"]) {
+      if (next.dates.includes(date) && next.rehearsalTimes[date] && !next.rehearsalTimes[date][session]) continue;
+      const entries = (next.sharedSongs[date]?.[session] || []).map(id => ({
+        id, transpose: next.sharedSongTransposes[date]?.[session]?.[id] ?? 0, capo: 0
+      }));
+      for (const occupation of next.occupations[date][session]) {
+        const member = next.members.find(item => item.id === occupation.memberId);
+        if (!member) throw new Error("Integrante escalado não encontrado na equipe.");
+        const key = personalKey(member.name);
+        if (!changes.has(key)) {
+          const previous = readStored(key, null);
+          if (!validPersonal(previous, member.name) || previous.profile?.id !== member.id) {
+            throw new Error(`O repertório local de ${member.name} não está disponível neste aparelho.`);
+          }
+          changes.set(key, { key, previous, updated: structuredClone(previous) });
+        }
+        const account = changes.get(key).updated;
+        const day = account.repertoires[date] || { morning: [], evening: [] };
+        day[session] = entries.map(entry => ({ ...entry }));
+        account.repertoires[date] = day;
+        account.version++;
+      }
+    }
+  }
+  return [...changes.values()];
 }
 async function updateSchedule(kind, data) {
   if (scheduleBusy) { notify("Aguarde a operação anterior terminar.", "warning"); return false; }
@@ -1515,7 +1549,18 @@ async function updateSchedule(kind, data) {
       throw new Error("O serviço não confirmou os tons da escala. Atualize e reimplante o Apps Script.");
     }
     if (profile?.id !== actorId || isManager() !== manager) throw new Error("O perfil mudou durante a operação; ela pode ter sido salva. Atualize a escala.");
-    cacheSchedule(updated);
+    const localChanges = !apiUrl && kind === "save" ? prepareLocalPublishedRepertoires(updated) : [];
+    const applied = [];
+    try {
+      for (const change of localChanges) { persist(change.key, change.updated); applied.push(change); }
+      cacheSchedule(updated);
+    } catch (error) {
+      try { for (const change of applied) persist(change.key, change.previous); }
+      catch (restoreError) { throw new Error(`Não foi possível restaurar os repertórios locais: ${restoreError.message}. Erro original: ${error.message}`); }
+      throw error;
+    }
+    const ownChange = localChanges.find(change => change.key === personalKey(profile.name));
+    if (ownChange) personal = ownChange.updated;
     schedulePlanningActor = manager ? actorId : "";
     scheduleStatus(apiUrl ? "Escala compartilhada atualizada." : "Modo local: alterações ficam somente neste aparelho.", "success");
     renderSchedule();
@@ -2260,6 +2305,7 @@ $("#lock-schedule").addEventListener("click", async () => {
   const month = $("#schedule-month").value;
   if (!schedule.periods[month]) { notify("Defina o período antes de publicar a escala.", "warning"); return; }
   const locking = !schedule.periods[month].locked;
+  if (locking && !scheduleSupportsPersonalSync) { notify("Atualize e reimplante o Apps Script antes de publicar e sincronizar repertórios.", "warning"); return; }
   if (locking && !schedule.periods[month].votingClosed) { notify("Encerre a votação antes de publicar a escala.", "warning"); return; }
   if (locking && schedule.dates.some(date => date.startsWith(month) && !schedule.rehearsalTimes[date])) {
     notify("Informe os horários de todas as datas especiais antes de publicar.", "warning"); return;
@@ -2268,6 +2314,7 @@ $("#lock-schedule").addEventListener("click", async () => {
       !sameOccupations(schedule.occupations[date].morning, schedule.occupations[date].evening))) {
     notify("Use a equipe da manhã nos dois turnos do quinto domingo antes de publicar.", "warning"); return;
   }
+  if (locking && !confirm("Ao publicar, o repertório pessoal de cada integrante escalado será substituído pelas músicas do respectivo turno, mesmo que a lista esteja vazia. Continuar?")) return;
   await runScheduleAction($("#lock-schedule"), locking ? "Publicando escala…" : "Reabrindo planejamento…",
     locking ? "Escala publicada." : "Planejamento reaberto.",
     () => saveAdmin(next => { next.periods[month].locked = locking; }),
@@ -2331,25 +2378,39 @@ function sameOccupations(first = [], second = []) {
 }
 function scheduleMessage(month, session) {
   const members = new Map(schedule.members.map(member => [member.id, member]));
-  const label = session === "morning" ? "☀️ Manhã" : "🌙 Noite";
-  const lines = [`🎶 *Escala de louvor — ${month} — ${label}*`];
+  const [year, part] = month.split("-").map(Number);
+  const monthName = new Date(year, part - 1, 1, 12).toLocaleDateString("pt-BR", { month: "long" }).toLocaleUpperCase("pt-BR");
+  const label = session === "morning" ? "Manhã" : "Noite";
+  const separator = "━━━━━━━━━━━━━━";
+  const lines = [`ESCALA DE LOUVOR — ${monthName}/${year}`, `Período: ${label}`, "", separator];
   for (const date of scheduleDates(month)) {
     if (!sessionEnabled(date, session)) continue;
-    lines.push("", `📅 *${dateLabel(date)}${schedule.dateDescriptions[date] ? ` — ${schedule.dateDescriptions[date]}` : ""}*`,
-      `🕒 Ensaio: ${rehearsalTime(date, session) || "a definir"}`);
+    const parsed = new Date(`${date}T12:00:00`);
+    const weekday = parsed.getDay() === 0 ? `${Math.ceil(parsed.getDate() / 7)}º DOMINGO` :
+      parsed.toLocaleDateString("pt-BR", { weekday: "long" }).toLocaleUpperCase("pt-BR");
+    const time = rehearsalTime(date, session);
+    lines.push("", `${weekday} | ${date.slice(8, 10)}/${date.slice(5, 7)}${schedule.dateDescriptions[date] ? ` — ${schedule.dateDescriptions[date]}` : ""}`,
+      `Ensaio: ${time ? time.replace(":", "h") : "A definir"}`);
     const entries = schedule.occupations[date]?.[session] || [];
-    if (!entries.length) lines.push("👥 Ocupações: a definir");
-    for (const item of entries) {
-      const member = members.get(item.memberId);
-      if (member) lines.push(`🎵 ${member.name}: ${[item.instrument, item.vocal].filter(Boolean).join(" + ")}`);
+    if (!entries.length) lines.push("Integrantes: A definir");
+    else {
+      lines.push("", "Integrantes:");
+      for (const item of entries) {
+        const member = members.get(item.memberId);
+        lines.push(`* ${member?.name || "Cadastro não encontrado"}: ${[item.instrument, item.vocal].filter(Boolean).join(" + ")}`);
+      }
     }
     const ids = schedule.sharedSongs[date]?.[session] || [];
-    if (!ids.length) lines.push("🎼 Músicas: a definir");
-    for (const id of ids) {
-      const song = songs.find(item => item.id === id);
-      const links = schedule.songLinks[id] || {};
-      lines.push(`🎼 ${song?.title || `Música indisponível (${id})`}`, `▶️ YouTube: ${links.youtube || "________________"}`, `📽️ Slides: ${links.slides || "________________"}`);
+    if (!ids.length) lines.push("Músicas: A definir");
+    else {
+      lines.push("", ids.length === 1 ? "Música:" : "Músicas:", "");
+      ids.forEach((id, index) => {
+        const song = songs.find(item => item.id === id);
+        const links = schedule.songLinks[id] || {};
+        lines.push(`${index + 1}. ${song?.title || `Música indisponível (${id})`}`, `YouTube: ${links.youtube || "______"}`, `Slides: ${links.slides || "______"}`);
+      });
     }
+    lines.push("", separator);
   }
   return lines.join("\n");
 }

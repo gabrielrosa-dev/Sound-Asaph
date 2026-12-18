@@ -95,6 +95,7 @@ function doPost(event) {
       return respond_(readSchedule_());
     }
     var managerResponse = false;
+    var repertoireUpdates = null;
     if (body.actor !== undefined) {
       requireManager_(body);
       managerResponse = true;
@@ -235,19 +236,61 @@ function doPost(event) {
           });
         }
       });
+      var publishedMonths = Object.keys(schedule.periods).filter(function (month) {
+        return schedule.periods[month].locked && !(previousSchedule.periods[month] && previousSchedule.periods[month].locked);
+      });
+      if (publishedMonths.length) repertoireUpdates = preparePublishedRepertoires_(schedule, publishedMonths);
       schedule.version = version;
       managerResponse = true;
     } else {
       throw new Error("Ação inválida.");
     }
     schedule.version++;
-    writeSchedule_(schedule);
+    if (repertoireUpdates && repertoireUpdates.changed) {
+      try {
+        writePersonalAccounts_(repertoireUpdates.updated);
+        SpreadsheetApp.flush();
+        writeSchedule_(schedule);
+      } catch (error) {
+        try { writePersonalAccounts_(repertoireUpdates.original); SpreadsheetApp.flush(); }
+        catch (restoreError) { throw new Error("Falha ao publicar e ao restaurar os repertórios. Confira a escala e a planilha: " + error.message + "; " + restoreError.message); }
+        throw new Error("Falha ao publicar; os repertórios foram restaurados. Confira a escala antes de tentar novamente: " + error.message);
+      }
+    } else writeSchedule_(schedule);
     return respond_(managerResponse ? schedule : publicSchedule_(schedule, body.action === "register" ? member.id : body.memberId));
   } catch (error) {
     return respond_({ error: error.message || String(error) });
   } finally {
     if (lock.hasLock()) lock.releaseLock();
   }
+}
+
+function preparePublishedRepertoires_(schedule, months) {
+  var original = readPersonalAccounts_();
+  var updated = JSON.parse(JSON.stringify(original));
+  var changed = false;
+  Object.keys(schedule.occupations).forEach(function (date) {
+    if (months.indexOf(date.slice(0, 7)) < 0) return;
+    ["morning", "evening"].forEach(function (session) {
+      if (schedule.dates.indexOf(date) >= 0 && schedule.rehearsalTimes[date] && !schedule.rehearsalTimes[date][session]) return;
+      var ids = schedule.sharedSongs[date] ? schedule.sharedSongs[date][session] : [];
+      var tones = schedule.sharedSongTransposes[date] ? schedule.sharedSongTransposes[date][session] : {};
+      var entries = ids.map(function (id) {
+        return { id: id, transpose: Object.prototype.hasOwnProperty.call(tones, id) ? tones[id] : 0, capo: 0 };
+      });
+      schedule.occupations[date][session].forEach(function (occupation) {
+        var account = updated.find(function (item) { return item.profile && item.profile.id === occupation.memberId && item.active; });
+        if (!account) throw new Error("Não foi encontrado cadastro ativo para um integrante escalado. Confira a equipe antes de publicar.");
+        var day = account.repertoires[date] || { morning: [], evening: [] };
+        day[session] = entries.map(function (entry) { return { id: entry.id, transpose: entry.transpose, capo: entry.capo }; });
+        account.repertoires[date] = day;
+        account.repertoires = sanitize_({ repertoires: account.repertoires }).repertoires;
+        account.version++;
+        changed = true;
+      });
+    });
+  });
+  return { original: original, updated: updated, changed: changed };
 }
 
 function respond_(value) {
@@ -505,7 +548,7 @@ function sanitize_(input) {
   if (input.repertoires !== undefined && (!input.repertoires || typeof input.repertoires !== "object" || Array.isArray(input.repertoires))) throw new Error("Repertórios inválidos.");
   Object.keys(input.repertoires || {}).forEach(function (date) {
     var repertoire = input.repertoires[date];
-    if (!validDate_(date) || new Date(date + "T12:00:00Z").getUTCDay() !== 0 || !repertoire || typeof repertoire !== "object") throw new Error("Data de repertório inválida.");
+    if (!validDate_(date) || !repertoire || typeof repertoire !== "object") throw new Error("Data de repertório inválida.");
     var clean = {};
     ["morning", "evening"].forEach(function (session) {
       var entries = repertoire[session] || [];
@@ -521,7 +564,7 @@ function sanitize_(input) {
     });
     repertoires[date] = clean;
   });
-  return { version: Number.isSafeInteger(input.version) && input.version >= 0 ? input.version : 0,
+  return { version: Number.isSafeInteger(input.version) && input.version >= 0 ? input.version : 0, personalScheduleSync: true,
     members: members, dates: specialDates, availability: availability, availabilityBySession: availabilityBySession,
     assignments: assignments, occupations: occupations, sharedSongs: sharedSongs, sharedSongTransposes: sharedSongTransposes, songLinks: songLinks,
     periods: periods, repertoires: repertoires, dateDescriptions: dateDescriptions, rehearsalTimes: rehearsalTimes };
@@ -616,7 +659,7 @@ function cleanPersonalProfile_(profile, key) {
 }
 function updatePersonalRepertoire_(body) {
   var key = personalName_(body.name);
-  if (body.action !== "personalProfile" && (!validDate_(body.date) || new Date(body.date + "T12:00:00Z").getUTCDay() !== 0 ||
+  if (body.action !== "personalProfile" && (!validDate_(body.date) ||
       ["morning", "evening"].indexOf(body.session) < 0)) throw new Error("Data ou turno inválido.");
   var accounts = readPersonalAccounts_();
   var index = accounts.findIndex(function (item) { return item.name === key; });

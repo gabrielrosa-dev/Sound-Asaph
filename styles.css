@@ -180,12 +180,15 @@ input[type=date], input[type=month] { min-width: 0; }
 .setlist-empty { display: grid; justify-items: center; text-align: center; gap: 8px; padding: 32px 16px; border: 1px dashed var(--line); border-radius: 16px; }
 .setlist-empty-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px; background: var(--soft); color: var(--accent); font-size: 1.5rem; }
 .setlist-empty p { max-width: 280px; margin: 0; line-height: 1.5; }
-.setlist-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+.setlist-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 10px; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; }
 .setlist-number { display: grid; place-items: center; flex: 0 0 40px; height: 40px; border-radius: 12px; background: var(--soft); color: var(--accent); font-size: .8rem; font-weight: 800; }
 .setlist-song { flex: 1; min-width: 0; text-align: left; padding: 4px 0; background: transparent; }
 .setlist-song strong, .setlist-song span { display: block; overflow-wrap: anywhere; }
 .setlist-song span { color: var(--muted); font-size: .82rem; font-weight: 400; line-height: 1.5; margin-top: 4px; }
 .setlist-unavailable { flex: 1; min-width: 0; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+.repertoire-occupation { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--soft); color: var(--text); font-weight: 700; overflow-wrap: anywhere; }
+.setlist-links { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 12px; margin-left: 54px; }
+.setlist-links a { font-size: .85rem; }
 #present-setlist { width: 100%; margin-top: 20px; }
 
 @media (max-width: 1024px) {

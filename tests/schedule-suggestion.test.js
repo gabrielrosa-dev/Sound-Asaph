@@ -56,6 +56,7 @@ function fixture(availability = {}) {
   vm.createContext(context);
   vm.runInContext([
     functionSource("scheduleDates"),
+    functionSource("validDate"),
     functionSource("isSunday"),
     functionSource("isFifthSunday"),
     functionSource("sessionEnabled"),
@@ -136,7 +137,28 @@ test("horários por domingo e datas especiais alimentam mensagens separadas", ()
   assert.doesNotMatch(morning, /Bia\.Souza|Especial/);
   assert.match(evening, /Bia\.Souza/);
   assert.doesNotMatch(evening, /Ana\.Silva/);
-  assert.match(evening, /Especial\*\n🕒 Ensaio: 19:15/);
+  assert.match(evening, /QUINTA-FEIRA \| 26\/11 — Especial\nEnsaio: 19h15/);
+});
+
+test("mensagem para WhatsApp segue o formato com músicas, links e espaços vazios", () => {
+  const context = fixture();
+  context.scheduleDates = () => ["2026-12-06", "2026-12-24"];
+  context.schedule.dateDescriptions = {};
+  context.schedule.rehearsalTimes = { "2026-12-24": { morning: "", evening: "18:20" } };
+  context.schedule.occupations = {
+    "2026-12-24": { morning: [], evening: [{ memberId: "ana", instrument: "Violão", vocal: "Melodia" }] }
+  };
+  context.schedule.sharedSongs = { "2026-12-24": { morning: [], evening: ["one"] } };
+  context.schedule.songLinks = { one: { youtube: "https://example.com/video", slides: "" } };
+  context.songs = [{ id: "one", title: "Canção" }];
+  vm.runInContext([functionSource("rehearsalTime"), functionSource("scheduleMessage")].join("\n"), context);
+  assert.equal(context.scheduleMessage("2026-12", "evening"), [
+    "ESCALA DE LOUVOR — DEZEMBRO/2026", "Período: Noite", "", "━━━━━━━━━━━━━━",
+    "", "1º DOMINGO | 06/12", "Ensaio: 11h20", "Integrantes: A definir", "Músicas: A definir",
+    "", "━━━━━━━━━━━━━━", "", "QUINTA-FEIRA | 24/12", "Ensaio: 18h20", "",
+    "Integrantes:", "* Ana.Silva: Violão + Melodia", "", "Música:", "", "1. Canção",
+    "YouTube: https://example.com/video", "Slides: ______", "", "━━━━━━━━━━━━━━"
+  ].join("\n"));
 });
 
 test("prévia sem disponibilidade explica por que não há escala e impede aplicar", () => {
