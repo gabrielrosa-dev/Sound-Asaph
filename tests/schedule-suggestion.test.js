@@ -198,6 +198,46 @@ test("escala mostra apenas ocupações preenchidas e nomes de cada pessoa", () =
   assert.match(empty.children[2].textContent, /Nenhuma ocupação/);
 });
 
+test("ajuste de ocupações lista apenas quem votou no turno sem apagar atribuições anteriores", () => {
+  const context = fixture();
+  context.schedule.availabilityBySession = {
+    ana: { morning: ["2026-12-20"], evening: [] },
+    bia: { morning: [], evening: ["2026-12-20"] }
+  };
+  context.schedule.occupations = {
+    "2026-12-20": { morning: [{ memberId: "bia", instrument: "Teclado", vocal: "" }], evening: [] }
+  };
+  context.element = (...args) => Object.assign(node(...args), { addEventListener() {} });
+  context.document = { createElement: context.element };
+  context.Option = function (label, value) { this.label = label; this.value = value; };
+  context.rehearsalTime = () => "08:30";
+  context.openScheduleEditors = new Set();
+  context.renderProgramEditor = () => node("div");
+  vm.runInContext([functionSource("roleIcon"), functionSource("renderTurnTeam")].join("\n"), context);
+  const members = new Map(context.schedule.members.map(member => [member.id, member]));
+  const editor = (date, session) => context.renderTurnTeam(date, session, members, true)
+    .children.find(child => child.className === "occupation-editor");
+  const editorNames = value => value.children.filter(child => child.className === "occupation-editor-row")
+    .map(child => child.children[0].textContent);
+
+  const morning = editor("2026-12-20", "morning");
+  assert.deepEqual(editorNames(morning), ["Ana.Silva"]);
+  assert.ok(morning.children.some(child => /Ocupações já salvas/.test(child.textContent)));
+  assert.equal(context.schedule.occupations["2026-12-20"].morning[0].memberId, "bia");
+  assert.deepEqual(editorNames(editor("2026-12-20", "evening")), ["Bia.Souza"]);
+  const empty = editor("2026-12-27", "morning");
+  assert.deepEqual(editorNames(empty), []);
+  assert.ok(empty.children.some(child => /Ninguém marcou disponibilidade/.test(child.textContent)));
+
+  context.schedule.availabilityBySession = {
+    ana: { morning: ["2026-11-29"], evening: [] },
+    bia: { morning: [], evening: ["2026-11-29"] }
+  };
+  assert.deepEqual(editorNames(editor("2026-11-29", "evening")), ["Ana.Silva"]);
+  context.schedule.dates.push("2026-11-29");
+  assert.deepEqual(editorNames(editor("2026-11-29", "evening")), ["Bia.Souza"]);
+});
+
 test("gestão unificada diferencia membros da escala e cadastros fora dela", () => {
   const context = {
     adminUsersLoaded: true,

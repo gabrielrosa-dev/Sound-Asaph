@@ -1689,10 +1689,14 @@ function renderTurnTeam(date, session, members, editable) {
       else openScheduleEditors.delete(editorKey);
     });
     editor.append(element("summary", "", "Ajustar ocupações"));
-    for (const member of schedule.members) {
+    if (!available.length) editor.append(element("p", "hint", "Ninguém marcou disponibilidade neste turno."));
+    if (entries.some(item => !available.some(member => member.id === item.memberId))) {
+      editor.append(element("p", "hint", "Ocupações já salvas de pessoas sem voto permanecem na escala. Para ajustá-las, reabra a votação e peça que marquem disponibilidade."));
+    }
+    for (const member of available) {
       const current = entries.find(item => item.memberId === member.id) || { instrument: "", vocal: "" };
       const line = element("div", "occupation-editor-row");
-      const label = element("strong", "", member.name + (available.includes(member) ? "" : " · sem voto neste turno"));
+      const label = element("strong", "", member.name);
       const instrument = document.createElement("select");
       const vocal = document.createElement("select");
       instrument.setAttribute("aria-label", `Instrumento de ${member.name} em ${dateLabel(date)} ${session === "morning" ? "manhã" : "noite"}`);
