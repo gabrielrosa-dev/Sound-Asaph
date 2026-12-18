@@ -63,6 +63,7 @@ let adminUsersLoaded = false;
 let adminUsersMessage = "Atualize os cadastros para ver todos os perfis.";
 let adminUserBeingEdited = null;
 let pendingScheduleSuggestion = null;
+const expandedScheduleDates = new Set();
 let scheduleSupportsRepertoires = !apiUrl;
 let scheduleSupportsDescriptions = !apiUrl;
 let toastTimer;
@@ -1398,8 +1399,22 @@ function renderSchedule() {
     const specialDate = schedule.dates.includes(date);
     if (specialDate) row.classList.add("is-special");
     const header = element("div", "schedule-day-header");
-    const title = element("strong", "", dateLabel(date));
-    header.append(title);
+    const details = element("div", "schedule-day-details");
+    details.id = `schedule-day-details-${date}`;
+    details.hidden = !expandedScheduleDates.has(date);
+    const toggle = button("", "schedule-day-toggle", () => {
+      if (details.hidden) expandedScheduleDates.add(date);
+      else expandedScheduleDates.delete(date);
+      details.hidden = !expandedScheduleDates.has(date);
+      toggle.setAttribute("aria-expanded", String(!details.hidden));
+    });
+    toggle.setAttribute("aria-controls", details.id);
+    toggle.setAttribute("aria-expanded", String(!details.hidden));
+    const title = element("span", "schedule-day-title");
+    title.append(element("strong", "", dateLabel(date)));
+    if (schedule.dateDescriptions[date]) title.append(element("span", "schedule-day-description", schedule.dateDescriptions[date]));
+    toggle.append(title);
+    header.append(toggle);
     if (specialDate) header.append(element("span", "date-kind", "Data especial"));
     if (specialDate && isManager() && !period?.locked) {
       header.append(button("Editar descrição", "subtle", async event => {
@@ -1428,9 +1443,9 @@ function renderSchedule() {
       }));
     }
     row.append(header);
-    if (schedule.dateDescriptions[date]) row.append(element("p", "hint", schedule.dateDescriptions[date]));
     const assigned = schedule.assignments[date] || [];
     const team = element("div");
+    details.append(element("strong", "schedule-team-heading", "Participantes"));
     if (!assigned.length) team.append(element("p", "", "Equipe ainda não definida."));
     for (const id of assigned) {
       const member = members.get(id);
@@ -1446,7 +1461,8 @@ function renderSchedule() {
       }
       team.append(chip);
     }
-    row.append(team);
+    details.append(team);
+    row.append(details);
     const availability = element("label", "choices");
     const input = document.createElement("input");
     input.type = "checkbox"; input.checked = (schedule.availability[profile.id] || []).includes(date);
@@ -1478,8 +1494,11 @@ function renderSchedule() {
         if (updated) notify("Membro adicionado à data.", apiUrl ? "success" : "warning");
         else if ($("#toast").dataset.type === "loading") notify("Não foi possível atualizar a equipe.", "error");
       });
-      row.append(select);
+      details.append(select);
     }
+    row.addEventListener("click", event => {
+      if (!event.target.closest("button, input, select, label, a")) toggle.click();
+    });
     list.append(row);
   }
   renderTeamManagement();

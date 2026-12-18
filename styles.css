@@ -114,7 +114,14 @@ body.stage .brand-icon { color: #171326; }
 .schedule-list { gap: 12px; margin: 20px 0; }
 .schedule-day { padding: 20px; }
 .schedule-day-header { flex-wrap: wrap; }
-.schedule-day-header strong { flex: 1; min-width: 140px; }
+.schedule-day-toggle { display: flex; flex: 1 1 180px; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 0; background: transparent; text-align: left; }
+.schedule-day-toggle::after { content: "▾"; color: var(--accent); font-size: 1.15rem; }
+.schedule-day-toggle[aria-expanded="true"]::after { content: "▴"; }
+.schedule-day-title { min-width: 0; overflow-wrap: anywhere; }
+.schedule-day-title strong, .schedule-day-description { display: block; }
+.schedule-day-description { margin-top: 4px; color: var(--muted); font-size: .88rem; font-weight: 400; }
+.schedule-day-details { margin: 12px 0; }
+.schedule-team-heading { display: block; margin-bottom: 4px; font-size: .85rem; }
 #schedule-admin .form-grid, #schedule-admin .button-row, #schedule-admin .inline-form { margin-top: 16px; }
 #schedule-view > h2 { margin-top: 30px; }
 .member-chip button { min-height: 32px; padding: 3px 8px; margin-left: 5px; background: transparent; color: inherit; }

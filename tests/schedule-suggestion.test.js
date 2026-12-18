@@ -117,3 +117,77 @@ test("gestão unificada diferencia membros da escala e cadastros fora dela", () 
   assert.equal(list.children[2].children[1].textContent, "Cadastro ativo · fora da escala");
   assert.equal(status.textContent, "3 cadastros carregados.");
 });
+
+test("cartões ocultam participantes até o clique e preservam abertura ao atualizar a escala", () => {
+  function element(tag, className = "", textContent = "") {
+    return {
+      tag, className, textContent, children: [], attributes: {}, listeners: {}, hidden: false,
+      classList: { add() {} },
+      append(...children) { this.children.push(...children); },
+      replaceChildren() { this.children = []; },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      addEventListener(name, callback) { this.listeners[name] = callback; },
+      click() { this.listeners.click?.({ target: this, currentTarget: this }); },
+      closest() { return ["button", "input", "select", "label", "a"].includes(this.tag) ? this : null; }
+    };
+  }
+  const nodes = {
+    "#schedule-month": { value: "2026-12" },
+    "#period-start": {}, "#period-end": {}, "#lock-schedule": {},
+    "#schedule-dates": element("div")
+  };
+  const context = {
+    profile: { id: "ana", role: "admin" },
+    schedule: {
+      periods: {}, dates: ["2026-12-24"], dateDescriptions: { "2026-12-24": "Culto especial" },
+      members: [{ id: "ana", name: "Ana.Silva", instruments: ["Teclado"], vocals: [] }],
+      assignments: { "2026-12-24": ["ana"] }, availability: {}
+    },
+    expandedScheduleDates: new Set(),
+    $: selector => nodes[selector],
+    validProfile: () => true,
+    scheduleDates: () => ["2026-12-20", "2026-12-24"],
+    today: () => "2026-12-01",
+    dateLabel: date => date,
+    isSunday: date => date === "2026-12-20",
+    isManager: () => true,
+    periodOpen: () => true,
+    memberRoles: member => member.instruments,
+    renderTeamManagement() {},
+    element,
+    button: (text, className, handler) => {
+      const result = element("button", className, text);
+      result.addEventListener("click", handler);
+      return result;
+    },
+    document: { createElement: tag => element(tag), createTextNode: text => ({ textContent: text }) },
+    Option: function (text, value) { this.textContent = text; this.value = value; }
+  };
+  vm.createContext(context);
+  vm.runInContext(functionSource("renderSchedule"), context);
+  context.renderSchedule();
+
+  const list = nodes["#schedule-dates"];
+  const [sunday, special] = list.children;
+  const toggle = special.children[0].children[0];
+  const details = special.children[1];
+  assert.equal(toggle.children[0].children[1].textContent, "Culto especial");
+  assert.equal(toggle.attributes["aria-controls"], details.id);
+  assert.equal(toggle.attributes["aria-expanded"], "false");
+  assert.equal(details.hidden, true);
+  assert.equal(details.children[1].children[0].textContent, "Ana.Silva · Teclado");
+  assert.equal(sunday.children[0].children[1].textContent, "Repertório");
+  assert.equal(special.children[2].children[0].type, "checkbox");
+
+  toggle.click();
+  assert.equal(details.hidden, false);
+  assert.equal(toggle.attributes["aria-expanded"], "true");
+  special.listeners.click({ target: special.children[2].children[0] });
+  assert.equal(details.hidden, false);
+  context.renderSchedule();
+  const rerendered = list.children[1];
+  assert.equal(rerendered.children[1].hidden, false);
+  rerendered.listeners.click({ target: rerendered });
+  assert.equal(rerendered.children[1].hidden, true);
+  assert.equal(rerendered.children[0].children[0].attributes["aria-expanded"], "false");
+});
