@@ -151,6 +151,53 @@ test("prévia sem disponibilidade explica por que não há escala e impede aplic
   assert.equal(context.nodes["#suggestion-save-error"].hidden, true);
 });
 
+test("prévia separa pessoas e funções por turno e identifica turno não previsto", () => {
+  const context = fixture();
+  context.schedule.rehearsalTimes["2026-12-24"] = { morning: "", evening: "19:00" };
+  const suggestion = {
+    month: "2026-12", dates: ["2026-12-24"], emptyDates: [], assignedDateCount: 1, assignmentCount: 1,
+    occupations: { "2026-12-24": { morning: [], evening: [{ memberId: "ana", instrument: "Violão", vocal: "Melodia" }] } }
+  };
+  context.renderScheduleSuggestion(suggestion);
+  const [header, turns] = context.nodes["#suggestion-preview-list"].children[0].children;
+  assert.equal(header.children[1].textContent, "Data especial");
+  assert.equal(turns.children[0].children[1].textContent, "Turno não previsto.");
+  const person = turns.children[1].children[1].children[0];
+  assert.equal(person.children[0].textContent, "Ana.Silva");
+  assert.deepEqual(person.children[1].children.map(role => role.textContent), ["Violão", "Melodia"]);
+});
+
+test("escala mostra apenas ocupações preenchidas e nomes de cada pessoa", () => {
+  const context = fixture();
+  context.schedule.members.push({ id: "cai", name: "Caio.Lima", instruments: [], vocals: ["Melodia"] });
+  context.schedule.occupations = {
+    "2026-12-20": {
+      morning: [
+        { memberId: "ana", instrument: "", vocal: "Melodia" },
+        { memberId: "cai", instrument: "", vocal: "Melodia" }
+      ],
+      evening: [
+        { memberId: "bia", instrument: "Teclado", vocal: "Tenor" },
+        { memberId: "ana", instrument: "Violão", vocal: "Melodia" }
+      ]
+    },
+    "2026-12-27": { morning: [], evening: [] }
+  };
+  context.rehearsalTime = () => "08:30";
+  vm.runInContext([functionSource("roleIcon"), functionSource("renderTurnTeam")].join("\n"), context);
+  const members = new Map(context.schedule.members.map(member => [member.id, member]));
+  const lines = session => context.renderTurnTeam("2026-12-20", session, members, false).children[2].children;
+  const morning = lines("morning");
+  assert.deepEqual(morning.map(line => line.children[1].textContent), ["Melodia"]);
+  assert.deepEqual(morning[0].children[2].children.map(person => person.textContent), ["Ana.Silva", "Caio.Lima"]);
+  const evening = lines("evening");
+  assert.deepEqual(evening.map(line => line.children[1].textContent), ["Teclado", "Violão", "Melodia", "Tenor"]);
+  assert.equal(evening[0].children[2].children[0].textContent, "Bia.Souza");
+  assert.equal(evening[1].children[2].children[0].textContent, "Ana.Silva");
+  const empty = context.renderTurnTeam("2026-12-27", "morning", members, false);
+  assert.match(empty.children[2].textContent, /Nenhuma ocupação/);
+});
+
 test("gestão unificada diferencia membros da escala e cadastros fora dela", () => {
   const context = {
     adminUsersLoaded: true,

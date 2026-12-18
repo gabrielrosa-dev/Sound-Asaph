@@ -1613,14 +1613,30 @@ function renderScheduleSuggestion(suggestion) {
     header.append(element("strong", "", dateLabel(date)));
     if (schedule.dates.includes(date)) header.append(element("span", "date-kind", "Data especial"));
     row.append(header);
+    const turns = element("div", "suggestion-turns");
     for (const [session, label] of [["morning", "Manhã"], ["evening", "Noite"]]) {
-      const names = suggestion.occupations[date][session].map(item => {
-        const member = members.get(item.memberId);
-        return member ? `${member.name} (${[item.instrument, item.vocal].filter(Boolean).join(" + ")})` : "";
-      }).filter(Boolean);
-      row.append(element("p", names.length ? "suggestion-team" : "suggestion-empty",
-        `${label}: ${names.length ? names.join(" · ") : "Sem disponibilidade marcada."}`));
+      const turn = element("section", "suggestion-turn");
+      turn.append(element("h4", "suggestion-turn-title", `${session === "morning" ? "☀" : "☾"} ${label}`));
+      const entries = suggestion.occupations[date][session];
+      if (!sessionEnabled(date, session)) {
+        turn.append(element("p", "suggestion-empty", "Turno não previsto."));
+      } else if (!entries.length) {
+        turn.append(element("p", "suggestion-empty", "Nenhuma pessoa sugerida."));
+      } else {
+        const people = element("div", "suggestion-people");
+        for (const item of entries) {
+          const person = element("div", "suggestion-person");
+          person.append(element("strong", "suggestion-person-name", members.get(item.memberId)?.name || "Cadastro não encontrado"));
+          const roles = element("div", "suggestion-person-roles");
+          for (const role of [item.instrument, item.vocal].filter(Boolean)) roles.append(element("span", "suggestion-role", role));
+          person.append(roles);
+          people.append(person);
+        }
+        turn.append(people);
+      }
+      turns.append(turn);
     }
+    row.append(turns);
     preview.append(row);
   }
   const applyButton = $("#apply-schedule-suggestion");
@@ -1649,14 +1665,17 @@ function renderTurnTeam(date, session, members, editable) {
   const list = element("div", "occupation-list");
   for (const role of [...INSTRUMENTS, ...VOCALS]) {
     const names = entries.filter(item => item.instrument === role || item.vocal === role)
-      .map(item => members.get(item.memberId)?.name).filter(Boolean);
+      .map(item => members.get(item.memberId)?.name || "Cadastro não encontrado");
+    if (!names.length) continue;
     const line = element("div", "occupation-line");
     const icon = element("span", "occupation-icon", roleIcon(role));
     icon.setAttribute("aria-hidden", "true");
-    line.append(icon, element("strong", "", role), element("span", "occupation-names", names.join(", ") || "A definir"));
+    const people = element("span", "occupation-names");
+    names.forEach(name => people.append(element("span", "occupation-person", name)));
+    line.append(icon, element("strong", "", role), people);
     list.append(line);
   }
-  section.append(list);
+  section.append(list.childElementCount ? list : element("p", "occupation-empty", "Nenhuma ocupação definida neste turno."));
   if (editable) {
     const voteSession = isFifthSunday(date) ? "morning" : session;
     const available = schedule.members.filter(member =>

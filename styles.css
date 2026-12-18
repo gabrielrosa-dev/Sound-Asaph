@@ -130,11 +130,13 @@ body.stage .brand-icon { color: #171326; }
 .schedule-turns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 24px; }
 .schedule-turn { margin-top: 16px; }
 .schedule-turn h4 { margin: 0 0 10px; color: var(--accent); }
-.occupation-list { display: grid; gap: 3px; }
-.occupation-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 44px; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.occupation-line strong { min-width: 115px; }
-.occupation-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--soft); }
-.occupation-names { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: .9rem; }
+.occupation-list { display: grid; gap: 8px; }
+.occupation-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 52px; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+.occupation-line strong { flex: 1 1 92px; font-size: .88rem; }
+.occupation-icon { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 10px; background: var(--soft); }
+.occupation-names { display: flex; flex: 2 1 160px; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.occupation-person { max-width: 100%; padding: 6px 10px; border-radius: 9px; background: var(--soft); color: var(--text); font-size: .9rem; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
+.schedule-day .occupation-empty { padding: 12px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); }
 .occupation-editor, .program-editor { margin-top: 14px; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
 .occupation-editor summary { cursor: pointer; color: var(--accent); font-weight: 700; }
 .occupation-editor-row { display: grid; grid-template-columns: minmax(120px, 1fr) repeat(2, minmax(120px, 1fr)); gap: 8px; align-items: center; margin-top: 8px; }
@@ -345,19 +347,26 @@ button.is-loading:disabled { opacity: .8; }
 .team-state-off { background: var(--error-soft); color: var(--error); }
 .team-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .team-actions button { min-height: 38px; padding: 7px 10px; font-size: .82rem; }
-.suggestion-preview-list { display: grid; gap: 8px; max-height: min(42vh, 360px); overflow: auto; padding: 2px; }
-.suggestion-preview-row { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+.suggestion-preview-list { display: grid; gap: 12px; max-height: min(48vh, 440px); overflow: auto; padding: 2px; }
+.suggestion-preview-row { padding: 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 14px; background: var(--bg); }
 .suggestion-preview-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .suggestion-preview-heading strong { text-transform: capitalize; }
-.suggestion-preview-row p { margin: 7px 0 0; font-size: .86rem; line-height: 1.5; }
-.suggestion-team { color: var(--teal); }
-.suggestion-empty { color: var(--muted); }
+.suggestion-turns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.suggestion-turn { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.suggestion-turn-title { margin: 0 0 10px; color: var(--accent); font-size: .85rem; }
+.suggestion-people { display: grid; gap: 10px; }
+.suggestion-person { min-width: 0; }
+.suggestion-person-name { display: block; color: var(--text); font-size: .93rem; line-height: 1.35; overflow-wrap: anywhere; }
+.suggestion-person-roles { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.suggestion-role { max-width: 100%; padding: 3px 8px; border-radius: 7px; background: var(--soft); color: var(--accent); font-size: .76rem; font-weight: 700; overflow-wrap: anywhere; }
+.suggestion-preview-row .suggestion-empty { margin: 0; color: var(--muted); font-size: .84rem; line-height: 1.45; }
 #suggestion-summary { margin: 0; }
 #suggestion-guidance { margin: 0; line-height: 1.5; }
 #suggestion-overwrite-warning { margin: 0; }
 #apply-schedule-suggestion:disabled { background: var(--soft); color: var(--muted); box-shadow: none; }
 #repertoire-back-schedule { margin: 0 0 12px; }
 @media (max-width: 600px) {
+  .suggestion-turns { grid-template-columns: minmax(0, 1fr); }
   .team-management-heading { align-items: flex-start; }
   .team-management-heading button { width: 100%; }
   .team-management-row { align-items: flex-start; }
