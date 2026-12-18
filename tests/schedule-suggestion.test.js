@@ -260,7 +260,8 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   assert.equal(toggle.attributes["aria-controls"], details.id);
   assert.equal(toggle.attributes["aria-expanded"], "false");
   assert.equal(details.hidden, true);
-  assert.equal(details.children[1].textContent, "Ana.Silva · Teclado");
+  assert.equal(details.children[1].className, "schedule-turns");
+  assert.equal(details.children[1].children[0].textContent, "Ana.Silva · Teclado");
   assert.equal(sunday.children[0].children[1].textContent, "Repertório");
   assert.equal(votes.children[0].children[0].type, "checkbox");
 
@@ -277,6 +278,21 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   rerendered.listeners.click({ target: rerendered });
   assert.equal(rerendered.children.find(child => child.className === "schedule-day-details").hidden, true);
   assert.equal(rerendered.children[0].children[0].attributes["aria-expanded"], "false");
+
+  context.isManager = () => false;
+  for (const votingClosed of [false, true]) {
+    context.schedule.periods["2026-12"] = { locked: false, votingClosed };
+    context.renderSchedule();
+    const memberDay = list.children[1];
+    assert.equal(memberDay.children[0].children[0].disabled, true);
+    assert.equal(memberDay.children.find(child => child.className === "schedule-day-details").children.length, 0);
+  }
+  context.schedule.periods["2026-12"].locked = true;
+  context.renderSchedule();
+  const published = list.children[1];
+  assert.equal(published.children[0].children[0].disabled, false);
+  published.children[0].children[0].click();
+  assert.equal(published.children.find(child => child.className === "schedule-day-details").hidden, false);
 });
 
 test("escala local da liderança é persistida sem armazenar rascunhos remotos", () => {

@@ -1753,9 +1753,11 @@ function renderSchedule() {
     }
     if (canView) {
       details.append(element("strong", "schedule-team-heading", "Ocupações"));
+      const turns = element("div", "schedule-turns");
       for (const session of ["morning", "evening"]) {
-        if (sessionEnabled(date, session)) details.append(renderTurnTeam(date, session, members, isManager() && !period?.locked && !needsUnification));
+        if (sessionEnabled(date, session)) turns.append(renderTurnTeam(date, session, members, isManager() && !period?.locked && !needsUnification));
       }
+      details.append(turns);
     }
     row.append(details);
     const votingOpen = periodOpen(month);
