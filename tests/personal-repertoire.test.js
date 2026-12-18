@@ -66,7 +66,7 @@ test("trocar de conta exige cadastro existente e conserva seu papel", async () =
   nodes["#switch-account-name"].value = "Sub.Teste";
   await submit();
   assert.equal(activated.profile.role, "subleader");
-  assert.equal(leaderVerified, false);
+  assert.equal(leaderVerified, true);
   account = { profile: { id: "leader", name: "Lider.Teste", role: "admin" } };
   context.leaderCredentials = async () => { throw new Error("Senha incorreta."); };
   activated = null;
@@ -77,6 +77,47 @@ test("trocar de conta exige cadastro existente e conserva seu papel", async () =
   await submit();
   assert.equal(leaderVerified, true);
   assert.equal(activated.profile.role, "admin");
+});
+
+test("seleção de cargo no perfil exige senha e mantém o cadastro após erro", async () => {
+  const listener = source.match(/\$\("#profile-form"\)\.addEventListener\("submit", async event => \{[\s\S]*?\n\}\);/);
+  assert.ok(listener);
+  const member = { id: "m", name: "Pessoa.Teste", role: "member", instruments: ["Teclado"], vocals: [] };
+  let account = { profile: member, version: 1, repertoires: {} };
+  let password = "errada";
+  const nodes = {
+    "#profile-form": { addEventListener: (type, handler) => { nodes.submit = handler; } },
+    "#profile-name": { value: member.name },
+    "#profile-role": { value: "subleader", dataset: { changed: "true" } },
+    "#profile-create-new": { checked: false },
+    "#profile-error": { textContent: "" },
+    "#profile-dialog": { close() { this.closed = true; } }
+  };
+  const context = {
+    $: selector => nodes[selector], profile: member, apiUrl: "https://example.test/exec",
+    personalBusy: false, personalReadId: 0, instrumentPriority: ["Teclado"], vocalPriority: [],
+    validProfile: value => !!value, validRegistrationName: () => true,
+    personalName: value => value.toLowerCase(), fetchPersonalAccount: async () => account,
+    ensureLeadershipConfigured: async () => {}, prompt: () => password,
+    savePersonalProfile: async (name, next, create, version, existing, suppliedPassword) => {
+      if (suppliedPassword !== "correta") throw new Error("Senha incorreta.");
+      account = { ...account, profile: next, version: version + 1 };
+      return account;
+    },
+    leaderCredentials: async () => ({}), activatePersonalAccount: async value => { context.profile = value.profile; },
+    withButtonBusy: async (button, text, action) => action(), notify() {}, console: { error() {} }
+  };
+  vm.createContext(context);
+  vm.runInContext(listener[0], context);
+  const submit = () => nodes.submit({ preventDefault() {}, submitter: {} });
+  await submit();
+  assert.equal(account.profile.role, "member");
+  assert.match(nodes["#profile-error"].textContent, /Senha incorreta/);
+  password = "correta";
+  await submit();
+  assert.equal(account.profile.id, member.id);
+  assert.equal(context.profile.role, "subleader");
+  assert.equal(nodes["#profile-dialog"].closed, true);
 });
 
 test("trocar de perfil invalida o planejamento anterior e atualiza a escala", async () => {

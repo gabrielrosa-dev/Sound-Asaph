@@ -59,7 +59,7 @@ const driveAudioIds = new Map();
 let scheduleBusy = false;
 let scheduleReadId = 0;
 let schedulePlanningActor = "";
-let leaderUnlocked = !!(profile?.role === "admin" && readStored(leaderTokenKey(profile.id), ""));
+let leaderUnlocked = !!(profile && profile.role !== "member" && readStored(leaderTokenKey(profile.id), ""));
 let adminUsers = [];
 let adminUsersLoaded = false;
 let adminUsersLoading = null;
@@ -152,7 +152,7 @@ function openProfile() {
   const existing = validProfile(profile) ? profile : null;
   $("#profile-name").value = existing?.name || "";
   $("#profile-role").value = existing?.role || "member";
-  $("#profile-role-display").value = ({ member: "Membro", subleader: "Sublíder", admin: "Líder" })[existing?.role || "member"];
+  $("#profile-role").dataset.changed = "";
   $("#switch-account").hidden = !existing;
   $("#profile-create-new-label").hidden = !existing;
   $("#profile-create-new").checked = false;
@@ -195,7 +195,7 @@ function applyProfile() {
   $$(".admin-only").forEach(node => { node.hidden = !isManager(); });
   $("#profile-button").textContent = profile?.name || "Meu perfil";
 }
-function isManager() { return profile?.role === "subleader" || (profile?.role === "admin" && leaderUnlocked); }
+function isManager() { return ["admin", "subleader"].includes(profile?.role) && leaderUnlocked; }
 function leaderTokenKey(id) { return `sound-asaph-leader-session:${apiUrl}:${id}`; }
 async function ensureLeadershipConfigured() {
   if (!apiUrl) throw new Error("Configure o Apps Script para administrar a equipe.");
@@ -206,15 +206,16 @@ async function ensureLeadershipConfigured() {
   const result = await response.json();
   if (result.error) throw new Error(result.error);
   if (result.uniqueLeader !== true) throw new Error("Configure LEADER_NAME e reimplante o Apps Script antes de administrar a equipe.");
+  if (result.multipleLeaders !== true) throw new Error("Atualize e reimplante o Apps Script para usar os novos cargos.");
 }
-async function leaderCredentials(accountProfile = profile) {
+async function leaderCredentials(accountProfile = profile, suppliedPassword = "") {
   await ensureLeadershipConfigured();
-  if (accountProfile?.role !== "admin") return { actor: accountProfile.name };
+  if (accountProfile?.role === "member") return { actor: accountProfile.name };
   const key = leaderTokenKey(accountProfile.id);
   let token = readStored(key, "");
   if (!token) {
-    const password = prompt("Senha do líder:") || "";
-    if (!password) throw new Error("Informe a senha para acessar o perfil de líder.");
+    const password = suppliedPassword || prompt("Senha administrativa:") || "";
+    if (!password) throw new Error("Informe a senha para acessar o perfil de liderança.");
     const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ action: "leaderLogin", name: accountProfile.name, password }) });
     if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
@@ -224,11 +225,11 @@ async function leaderCredentials(accountProfile = profile) {
     token = result.token;
     persist(key, token);
   }
-  leaderUnlocked = true;
+  if (profile?.id === accountProfile.id) leaderUnlocked = true;
   return { actor: accountProfile.name, leaderToken: token };
 }
 function clearLeaderSession(accountProfile = profile) {
-  if (accountProfile?.role === "admin") {
+  if (accountProfile && accountProfile.role !== "member") {
     localStorage.removeItem(leaderTokenKey(accountProfile.id));
     leaderUnlocked = false;
     applyProfile();
@@ -251,6 +252,7 @@ async function activatePersonalAccount(account) {
   persist(personalKey(next.name), account);
   persist(KEYS.profile, next);
   profile = next;
+  leaderUnlocked = !!(next.role !== "member" && readStored(leaderTokenKey(next.id), ""));
   personal = account;
   personalAvailable = true;
   applyProfile();
@@ -263,6 +265,7 @@ async function activatePersonalAccount(account) {
   }
 }
 
+$("#profile-role").addEventListener("change", () => { $("#profile-role").dataset.changed = "true"; });
 $("#profile-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (personalBusy) { $("#profile-error").textContent = "Aguarde a operação do repertório terminar."; return; }
@@ -280,12 +283,14 @@ $("#profile-form").addEventListener("submit", async event => {
       let account = await fetchPersonalAccount(name);
       let next;
       let renamed = false;
+      let password = "";
       const creatingAnother = switching && validProfile(profile) && $("#profile-create-new").checked;
       if (creatingAnother && (account.profile || account.version || Object.keys(account.repertoires).length)) {
         throw new Error("Já existe um cadastro ou repertório com esse nome. Escolha outro nome.");
       }
       if (switching && validProfile(profile) && !account.profile && !creatingAnother) {
         const source = await fetchPersonalAccount(profile.name);
+        if ($("#profile-role").value !== source.profile.role) throw new Error("Altere o nome e o cargo em operações separadas.");
         next = {
           ...source.profile,
           name,
@@ -298,17 +303,28 @@ $("#profile-form").addEventListener("submit", async event => {
         next = account.profile;
         renamed = true;
       } else {
-        next = switching && account.profile ? account.profile : {
+        next = switching && account.profile ? {
+          ...account.profile,
+          role: $("#profile-role").dataset.changed ? $("#profile-role").value : account.profile.role
+        } : {
           id: account.profile?.id || (switching ? crypto.randomUUID() : profile.id),
-          name, role: creatingAnother ? "member" : $("#profile-role").value, instruments: [...instrumentPriority], vocals: [...vocalPriority]
+          name, role: $("#profile-role").value, instruments: [...instrumentPriority], vocals: [...vocalPriority]
         };
       }
       if (!validProfile(next)) throw new Error("Informe seu nome e pelo menos um instrumento ou vocal para criar o perfil.");
-      if (next.role === "admin") await leaderCredentials(next);
-      if (!renamed && (!switching || !account.profile)) {
-        account = await savePersonalProfile(name, next, switching, account.version);
+      const roleChanged = account.profile ? account.profile.role !== next.role : next.role !== "member";
+      if (roleChanged) {
+        if (!apiUrl) throw new Error("Configure o Apps Script para alterar cargos.");
+        await ensureLeadershipConfigured();
+        password = prompt("Senha administrativa para alterar o cargo:") || "";
+        if (!password) throw new Error("Informe a senha administrativa para alterar o cargo.");
+      }
+      if (account.profile && account.profile.role !== "member") await leaderCredentials(account.profile, password);
+      if (!renamed && (!switching || !account.profile || roleChanged)) {
+        account = await savePersonalProfile(name, next, !account.profile, account.version, account.profile, password);
         next = account.profile;
       }
+      if (next.role !== "member") await leaderCredentials(next, password);
       await activatePersonalAccount(account);
       $("#profile-dialog").close();
       notify("Perfil salvo. O nome identifica seu repertório; os dados não são privados.", "success");
@@ -349,7 +365,7 @@ $("#switch-account-form").addEventListener("submit", async event => {
     try {
       const account = await fetchPersonalAccount(name);
       if (!account.profile) throw new Error("Cadastro não encontrado. Nenhum cadastro foi alterado.");
-      if (account.profile.role === "admin") await leaderCredentials(account.profile);
+      if (account.profile.role !== "member") await leaderCredentials(account.profile);
       await activatePersonalAccount(account);
       $("#switch-account-dialog").close();
       notify("Conta acessada. O nome identifica seu repertório; os dados não são privados.", "success");
@@ -1111,19 +1127,19 @@ async function fetchPersonalAccount(name) {
   if (!validPersonal(result, name)) throw new Error("Atualize e reimplante o Apps Script para usar repertórios pessoais.");
   return result;
 }
-async function savePersonalProfile(name, next, createOnly, expectedVersion) {
+async function savePersonalProfile(name, next, createOnly, expectedVersion, existingProfile = null, password = "") {
   if (!apiUrl) {
     const account = await fetchPersonalAccount(name);
     if (account.profile && (next.id !== account.profile.id || next.role !== account.profile.role)) {
       throw new Error("Somente a administração pode alterar o papel do cadastro.");
     }
-    if (!account.profile && next.role === "admin") throw new Error("Configure o Apps Script para criar um líder com a senha administrativa.");
+    if (!account.profile && next.role !== "member") throw new Error("Configure o Apps Script para criar um perfil de liderança.");
     if (!createOnly || !account.profile) { account.profile = next; account.version++; }
     return account;
   }
-  const credentials = next.role === "admin" ? await leaderCredentials(next) : {};
+  const credentials = existingProfile && existingProfile.role !== "member" ? await leaderCredentials(existingProfile, password) : {};
   const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action: "personalProfile", name: personalName(name), profile: next, createOnly, expectedVersion, ...credentials }) });
+    body: JSON.stringify({ action: "personalProfile", name: personalName(name), profile: next, createOnly, expectedVersion, password, ...credentials }) });
   if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
   const result = await response.json();
   if (result.error) {
@@ -1143,7 +1159,7 @@ async function renamePersonalProfile(oldName, name, next, expectedVersion, desti
     persist(personalKey(name), renamed);
     return renamed;
   }
-  const credentials = next.role === "admin" ? await leaderCredentials({ ...next, name: oldName }) : {};
+  const credentials = next.role !== "member" ? await leaderCredentials({ ...next, name: oldName }) : {};
   const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({ action: "personalRename", oldName: personalName(oldName), name, profile: next, expectedVersion, ...credentials }) });
   if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
@@ -1177,7 +1193,7 @@ async function loadPersonal() {
     let result = await fetchPersonalAccount(name);
     if (readId !== personalReadId || !validProfile(profile) || personalName(profile.name) !== name) return false;
     if (!result.profile) result = await savePersonalProfile(name, profile, true, result.version);
-    if (result.profile?.role === "admin") await leaderCredentials(result.profile);
+    if (result.profile && result.profile.role !== "member") await leaderCredentials(result.profile);
     if (readId !== personalReadId || !validProfile(profile) || personalName(profile.name) !== name) return false;
     if (JSON.stringify(result.profile) !== JSON.stringify(profile)) {
       persist(KEYS.profile, result.profile);
@@ -1211,7 +1227,7 @@ async function updatePersonal(action, data) {
   try {
     let updated;
     if (apiUrl) {
-      const credentials = profile.role === "admin" ? await leaderCredentials() : {};
+      const credentials = profile.role !== "member" ? await leaderCredentials() : {};
       const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify({ action, name, ...data, ...credentials }) });
       if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
@@ -1903,7 +1919,7 @@ function renderTeamManagement() {
     const actions = element("div", "team-actions");
     if (user && (user.profile.role !== "admin" || profile?.role === "admin")) {
       actions.append(button("Editar perfil", "subtle", () => openAdminUserEditor(user)));
-      if (user.profile.role !== "admin") actions.append(button(user.active ? "Desativar cadastro" : "Reativar cadastro", "subtle", event =>
+      if (user.profile.role !== "admin" || profile?.role === "admin") actions.append(button(user.active ? "Desativar cadastro" : "Reativar cadastro", "subtle", event =>
         setAdminUserActive(user, !user.active, event.currentTarget)));
     } else if (!user && adminUsersLoaded && isManager()) {
       actions.append(button("Remover da escala", "subtle", event => removeScheduleMember(member, event.currentTarget)));
@@ -1946,8 +1962,8 @@ function openAdminUserEditor(user = null) {
   $("#admin-user-title").textContent = user ? "Editar cadastro" : "Cadastrar membro";
   $("#admin-user-name").value = user?.profile.name || "";
   $("#admin-user-role").value = user?.profile.role || "member";
-  $("#admin-role-leader").disabled = user?.profile.role !== "admin";
-  $("#admin-user-role").disabled = !user || profile?.role !== "admin" || user.profile.role === "admin";
+  $("#admin-role-leader").disabled = false;
+  $("#admin-user-role").disabled = !user || profile?.role !== "admin";
   $$("[name=admin-instrument]").forEach(input => { input.checked = !!user?.profile.instruments.includes(input.value); });
   $$("[name=admin-vocal]").forEach(input => { input.checked = !!user?.profile.vocals.includes(input.value); });
   $("#admin-user-error").textContent = "";

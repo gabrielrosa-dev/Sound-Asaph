@@ -80,10 +80,10 @@ function service(initialFiles = {}, initialSheetRows = []) {
 
 test("Apps Script declara suporte a papéis fixos", () => {
   const api = service();
-  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, sharedPlanning: true, rehearsalPlanning: true });
+  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true });
 });
 
-test("líder único migra administradores e protege nomeações, conta e senha", () => {
+test("migração preserva cargos existentes e líderes autenticados podem nomear outros líderes", () => {
   const api = service();
   const make = (name, id, role) => ({ name, id, role, instruments: ["Teclado"], vocals: [] });
   const leader = make("Lider.Um", "leader", "admin");
@@ -100,18 +100,21 @@ test("líder único migra administradores e protege nomeações, conta e senha",
   const token = api.post({ action: "leaderLogin", name: leader.name, password: "test-secret" }).token;
   assert.ok(token);
   const asLeader = { actor: leader.name, leaderToken: token };
-  const asSub = { actor: former.name };
+  assert.match(api.post({ action: "adminListUsers", actor: former.name }).error, /senha/i);
+  const subToken = api.post({ action: "leaderLogin", name: former.name, password: "test-secret" }).token;
+  const asSub = { actor: former.name, leaderToken: subToken };
   assert.equal(api.post({ action: "adminListUsers", ...asSub }).users.length, 3);
   const createdBySub = api.post({ action: "adminCreateUser", ...asSub,
     profile: { name: "Nova.Pessoa", instruments: ["Teclado"], vocals: [] } });
   assert.equal(createdBySub.user.profile.role, "member");
   assert.match(api.post({ action: "adminUpdateUser", ...asSub, name: member.name, expectedVersion: 1,
     profile: { ...member, role: "subleader" } }).error, /exclusivo do líder/);
-  assert.match(api.post({ action: "adminUpdateUser", ...asLeader, name: member.name, expectedVersion: 1,
-    profile: { ...member, role: "admin" } }).error, /líder configurado/);
   const promoted = api.post({ action: "adminUpdateUser", ...asLeader, name: member.name, expectedVersion: 1,
-    profile: { ...member, role: "subleader" } });
-  assert.equal(promoted.user.profile.role, "subleader");
+    profile: { ...member, role: "admin" } });
+  assert.equal(promoted.user.profile.role, "admin");
+  assert.equal(api.getPersonal(member.name).profile.role, "admin");
+  const otherToken = api.post({ action: "leaderLogin", name: member.name, password: "test-secret" }).token;
+  assert.equal(api.post({ action: "adminListUsers", actor: member.name, leaderToken: otherToken }).users.length, 4);
   assert.match(api.post({ action: "adminSetUserActive", ...asLeader, name: leader.name, expectedVersion: 1, active: false }).error, /não pode ser desativado/);
   assert.match(api.post({ action: "personalRename", oldName: leader.name, name: "Lider.Novo",
     profile: { ...leader, name: "Lider.Novo" }, expectedVersion: 1 }).error, /exclusivo do líder/);
@@ -137,12 +140,43 @@ test("cadastro livre e cadastro administrativo criam somente membros", () => {
   const profile = { id: "member", name: "Pessoa.Um", role: "member", instruments: ["Violão"], vocals: [] };
   assert.equal(api.post({ action: "personalProfile", name: profile.name, profile, createOnly: true }).profile.role, "member");
   assert.match(api.post({ action: "personalProfile", name: "Pessoa.Dois", createOnly: true,
-    profile: { ...profile, id: "other", name: "Pessoa.Dois", role: "subleader" } }).error, /Somente o líder/);
+    profile: { ...profile, id: "other", name: "Pessoa.Dois", role: "subleader" } }).error, /Senha/);
   const result = api.post({ action: "adminCreateUser", actor: leader.name, leaderToken: token,
     profile: { name: "Pessoa.Dois", role: "admin", instruments: ["Baixo"], vocals: [] } });
   assert.equal(result.user.profile.role, "member");
   assert.match(api.post({ action: "adminCreateUser", actor: leader.name, leaderToken: token,
     profile: { name: profile.name, instruments: ["Baixo"], vocals: [] } }).error, /Já existe/);
+});
+
+test("alteração de cargo no perfil exige senha, protege líder inicial e preserva repertório", () => {
+  const api = service();
+  const leader = { id: "leader", name: "Lider.Um", role: "admin", instruments: ["Teclado"], vocals: [] };
+  const member = { id: "member", name: "Pessoa.Um", role: "member", instruments: ["Violão"], vocals: [] };
+  api.post({ action: "personalProfile", name: leader.name, profile: leader, createOnly: true, password: "test-secret" });
+  api.setProperty("LEADER_NAME", leader.name);
+  api.post({ action: "personalProfile", name: member.name, profile: member, createOnly: true });
+  api.post({ action: "personalSet", name: member.name, date: "2026-12-13", session: "morning",
+    entry: { id: "musica", transpose: 0, capo: 0 } });
+  const request = { action: "personalProfile", name: member.name, expectedVersion: 2, profile: { ...member, role: "subleader" } };
+  assert.match(api.post({ ...request, password: "errada" }).error, /Senha/);
+  assert.equal(api.getPersonal(member.name).profile.role, "member");
+  const promoted = api.post({ ...request, password: "test-secret" });
+  assert.equal(promoted.profile.id, member.id);
+  assert.equal(promoted.profile.role, "subleader");
+  assert.equal(promoted.repertoires["2026-12-13"].morning.length, 1);
+  assert.match(api.post({ action: "leaderLogin", name: member.name, password: "errada" }).error, /Senha/);
+  assert.match(api.post({ action: "adminGetPlanning", actor: member.name }).error, /senha/i);
+  const subToken = api.post({ action: "leaderLogin", name: member.name, password: "test-secret" }).token;
+  assert.ok(api.post({ action: "adminGetPlanning", actor: member.name, leaderToken: subToken }).periods);
+  assert.match(api.post({ action: "personalProfile", name: member.name, expectedVersion: promoted.version,
+    profile: { ...member, role: "admin" }, password: "test-secret" }).error, /senha/i);
+  const promotedAgain = api.post({ action: "personalProfile", name: member.name, expectedVersion: promoted.version,
+    profile: { ...member, role: "admin" }, password: "test-secret", leaderToken: subToken });
+  assert.equal(promotedAgain.profile.role, "admin");
+  assert.match(api.post({ ...request, password: "test-secret", leaderToken: subToken }).error, /mudou/);
+  const leaderToken = api.post({ action: "leaderLogin", name: leader.name, password: "test-secret" }).token;
+  assert.match(api.post({ action: "personalProfile", name: leader.name, expectedVersion: 1,
+    profile: { ...leader, role: "member" }, password: "test-secret", leaderToken }).error, /líder configurado/);
 });
 
 test("configuração sem líder existente não permite cadastrar sobre uma planilha vazia", () => {
@@ -214,7 +248,7 @@ test("perfil pessoal é recuperado pelo nome e não sobrescreve criação concor
   assert.equal(api.getLegacy("repertorios-pessoais.json"), undefined);
 });
 
-test("papéis permanecem fixos no perfil e criar ou promover líder exige senha", () => {
+test("criar ou promover líder exige senha e mantém IDs e repertórios", () => {
   const api = service();
   const member = { id: "membro", name: "Pessoa.Um", role: "member", instruments: ["Teclado"], vocals: [] };
   const leader = { ...member, id: "lider", name: "Lider.Um", role: "admin" };
@@ -222,7 +256,7 @@ test("papéis permanecem fixos no perfil e criar ou promover líder exige senha"
   assert.equal(api.post({ action: "personalProfile", name: leader.name, profile: leader, createOnly: true, password: "test-secret" }).profile.role, "admin");
   const created = api.post({ action: "personalProfile", name: member.name, profile: member, createOnly: true });
   assert.match(api.post({ action: "personalProfile", name: member.name, profile: { ...member, role: "admin" },
-    expectedVersion: created.version }).error, /administração/);
+    expectedVersion: created.version }).error, /Senha/);
   assert.match(api.post({ action: "personalRename", oldName: member.name, name: "Pessoa.Dois",
     profile: { ...member, name: "Pessoa.Dois", role: "admin" }, expectedVersion: created.version }).error, /administração/);
   assert.equal(api.getPersonal(member.name).profile.role, "member");
