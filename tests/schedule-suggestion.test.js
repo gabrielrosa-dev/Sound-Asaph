@@ -42,6 +42,8 @@ function fixture(availability = {}) {
       ],
       dates: ["2026-12-24"],
       availability,
+      availabilityBySession: Object.fromEntries(Object.entries(availability).map(([id, dates]) =>
+        [id, { morning: dates, evening: [] }])),
       assignments: { "2026-12-06": ["bia"] }
     },
     today: () => "2026-12-14",
@@ -74,6 +76,19 @@ test("prévia distribui só datas futuras e não escala a mesma pessoa duas veze
   assert.equal(suggestion.assignments["2026-12-20"].length, 2);
   assert.equal(new Set(suggestion.assignments["2026-12-20"]).size, 2);
   assert.equal(JSON.stringify(context.schedule.assignments["2026-12-06"]), JSON.stringify(["bia"]));
+});
+
+test("sugestão usa votos por turno e pode combinar um instrumento e um vocal", () => {
+  const context = fixture();
+  context.schedule.availabilityBySession = {
+    ana: { morning: ["2026-12-20"], evening: [] },
+    bia: { morning: [], evening: ["2026-12-20"] }
+  };
+  const result = context.createScheduleSuggestion("2026-12");
+  assert.equal(JSON.stringify(result.occupations["2026-12-20"].morning),
+    JSON.stringify([{ memberId: "ana", instrument: "Violão", vocal: "Melodia" }]));
+  assert.equal(JSON.stringify(result.occupations["2026-12-20"].evening),
+    JSON.stringify([{ memberId: "bia", instrument: "Teclado", vocal: "Tenor" }]));
 });
 
 test("prévia sem disponibilidade explica por que não há escala e impede aplicar", () => {
@@ -150,7 +165,7 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   }
   const nodes = {
     "#schedule-month": { value: "2026-12" },
-    "#period-start": {}, "#period-end": {}, "#lock-schedule": {},
+    "#period-start": {}, "#period-end": {}, "#lock-schedule": {}, "#close-voting": {},
     "#schedule-dates": element("div")
   };
   const context = {
@@ -158,7 +173,7 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
     schedule: {
       periods: {}, dates: ["2026-12-24"], dateDescriptions: { "2026-12-24": "Culto especial" },
       members: [{ id: "ana", name: "Ana.Silva", instruments: ["Teclado"], vocals: [] }],
-      assignments: { "2026-12-24": ["ana"] }, availability: {}
+      assignments: { "2026-12-24": ["ana"] }, availability: {}, availabilityBySession: {}
     },
     expandedScheduleDates: new Set(),
     $: selector => nodes[selector],
@@ -170,6 +185,7 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
     isManager: () => true,
     periodOpen: () => true,
     memberRoles: member => member.instruments,
+    renderTurnTeam: () => element("div", "", "Ana.Silva · Teclado"),
     renderTeamManagement() {},
     element,
     button: (text, className, handler) => {
@@ -192,14 +208,16 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   assert.equal(toggle.attributes["aria-controls"], details.id);
   assert.equal(toggle.attributes["aria-expanded"], "false");
   assert.equal(details.hidden, true);
-  assert.equal(details.children[1].children[0].textContent, "Ana.Silva · Teclado");
+  assert.equal(details.children[1].textContent, "Ana.Silva · Teclado");
   assert.equal(sunday.children[0].children[1].textContent, "Repertório");
-  assert.equal(special.children[2].children[0].type, "checkbox");
+  assert.equal(special.children[2].children[0].children[0].type, "checkbox");
 
   toggle.click();
   assert.equal(details.hidden, false);
   assert.equal(toggle.attributes["aria-expanded"], "true");
-  special.listeners.click({ target: special.children[2].children[0] });
+  special.listeners.click({ target: special.children[2].children[0].children[0] });
+  assert.equal(details.hidden, false);
+  special.listeners.click({ target: { closest: selector => selector.includes(".schedule-day-details") ? details : null } });
   assert.equal(details.hidden, false);
   context.renderSchedule();
   const rerendered = list.children[1];
@@ -207,4 +225,24 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   rerendered.listeners.click({ target: rerendered });
   assert.equal(rerendered.children[1].hidden, true);
   assert.equal(rerendered.children[0].children[0].attributes["aria-expanded"], "false");
+});
+
+test("escala local da liderança é persistida sem armazenar rascunhos remotos", () => {
+  const saved = [];
+  const context = {
+    apiUrl: "", KEYS: { schedule: "schedule" }, isManager: () => true,
+    persist: (key, value) => saved.push({ key, value })
+  };
+  vm.createContext(context);
+  vm.runInContext(functionSource("cacheSchedule"), context);
+  const local = { version: 1 };
+  context.cacheSchedule(local);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].value, local);
+  context.apiUrl = "https://example.com";
+  context.cacheSchedule({ version: 2 });
+  assert.equal(saved.length, 1);
+  context.isManager = () => false;
+  context.cacheSchedule({ version: 3 });
+  assert.equal(saved.length, 2);
 });

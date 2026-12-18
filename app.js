@@ -13,7 +13,7 @@ const KEYS = {
   personal: "sound-asaph-personal-repertoire-v1:",
   theme: "sound-asaph-stage-mode"
 };
-const INSTRUMENTS = ["Teclado", "Violão", "Guitarra", "Baixo", "Bateria"];
+const INSTRUMENTS = ["Teclado", "Violão", "Guitarra", "Guitarra base", "Baixo", "Bateria", "Flauta"];
 const VOCALS = ["Melodia", "Contralto", "Tenor"];
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const ENHARMONIC = { Db: "C#", Eb: "D#", Gb: "F#", Ab: "G#", Bb: "A#", Cb: "B", Fb: "E", "E#": "F", "B#": "C" };
@@ -21,7 +21,7 @@ const CHORD = /\[([A-G](?:#|b)?(?:[^/\]\s]+)?(?:\/[A-G](?:#|b)?)?)\]/g;
 const KEY = /^[A-G](?:#|b)?(?:m|min|maj|sus|dim|aug)?$/;
 const apiUrl = (window.SOUND_ASAPH_CONFIG || {}).scheduleApiUrl || "";
 const driveAudioEnabled = (window.SOUND_ASAPH_CONFIG || {}).driveAudioEnabled === true;
-const emptySchedule = () => ({ version: 0, members: [], dates: [], availability: {}, assignments: {}, periods: {}, repertoires: {}, dateDescriptions: {} });
+const emptySchedule = () => ({ version: 0, members: [], dates: [], availability: {}, availabilityBySession: {}, assignments: {}, occupations: {}, sharedSongs: {}, songLinks: {}, periods: {}, repertoires: {}, dateDescriptions: {} });
 
 let profile = readStored(KEYS.profile, null);
 let localSongs = readStored(KEYS.local, []);
@@ -57,6 +57,8 @@ let timerTarget = null;
 let audioUrls = [];
 const driveAudioIds = new Map();
 let scheduleBusy = false;
+let scheduleReadId = 0;
+let schedulePlanningActor = "";
 let leaderUnlocked = !!(profile?.role === "admin" && readStored(leaderTokenKey(profile.id), ""));
 let adminUsers = [];
 let adminUsersLoaded = false;
@@ -66,8 +68,10 @@ let adminUsersMessage = "Atualize os cadastros para ver todos os perfis.";
 let adminUserBeingEdited = null;
 let pendingScheduleSuggestion = null;
 const expandedScheduleDates = new Set();
+const openScheduleEditors = new Set();
 let scheduleSupportsRepertoires = !apiUrl;
 let scheduleSupportsDescriptions = !apiUrl;
+let scheduleSupportsPlanning = !apiUrl;
 let toastTimer;
 
 function readStored(key, fallback) {
@@ -566,8 +570,9 @@ function renderSetlist() {
   list.replaceChildren();
   const date = $("#repertoire-date").value;
   const session = repertoireSession;
+  renderSharedProgram(date, session);
   const selected = repertoireEntries(date, session);
-  $("#setlist-count").textContent = `${selected.length} ${selected.length === 1 ? "música" : "músicas"}`;
+  $("#setlist-count").textContent = `${selected.length} ${selected.length === 1 ? "música pessoal" : "músicas pessoais"}`;
   if (!selected.length) {
     const empty = element("div", "setlist-empty");
     empty.append(element("span", "setlist-empty-icon", "♫"), element("strong", "", "Seu repertório começa aqui"),
@@ -582,6 +587,9 @@ function renderSetlist() {
       const open = button("", "setlist-song", () => selectSong(song.id, entry, true));
       const details = [song.artist || song.folder || "Cifra", `Tom ${transposeKey(song.key, entry.transpose || 0)}`];
       if (entry.capo) details.push(`Capo ${entry.capo}`);
+      const visibleRole = schedule.periods?.[date.slice(0, 7)]?.locked || (schedule.occupations && isManager());
+      const assigned = visibleRole && schedule.occupations?.[date]?.[session]?.find(item => item.memberId === profile?.id);
+      if (assigned) details.push(`Ocupação: ${[assigned.instrument, assigned.vocal].filter(Boolean).join(" + ")}`);
       open.append(element("strong", "", song.title), element("span", "", details.join(" · ")));
       row.append(open);
     } else row.append(element("span", "setlist-unavailable", `Música indisponível neste aparelho (${entry.id}). Atualize o catálogo.`));
@@ -607,6 +615,43 @@ function renderSetlist() {
   }
   $("#shared-repertoire-legacy").hidden = !previousRepertoireEntries(date, session).length;
 }
+function renderSharedProgram(date, session) {
+  const container = $("#shared-program");
+  const list = $("#shared-program-list");
+  list.replaceChildren();
+  const published = schedule.periods[date.slice(0, 7)]?.locked === true;
+  container.hidden = !published && !isManager();
+  if (container.hidden) return;
+  const role = (schedule.occupations[date]?.[session] || []).find(item => item.memberId === profile?.id);
+  const occupation = role ? [role.instrument, role.vocal].filter(Boolean).join(" + ") : "Não escalado neste turno";
+  $("#shared-occupation").textContent = `Sua ocupação: ${occupation}${published ? "" : " · prévia da liderança"}`;
+  const ids = schedule.sharedSongs[date]?.[session] || [];
+  $("#present-shared-program").hidden = !ids.length;
+  if (!ids.length) list.append(element("p", "hint", "Nenhuma música definida para este turno."));
+  for (const id of ids) {
+    const song = songs.find(item => item.id === id);
+    const row = element("div", "shared-song");
+    if (song) row.append(button(song.title, "text-button", () => selectSong(id, null, true)));
+    else row.append(element("span", "hint", `Música indisponível neste aparelho (${id}).`));
+    row.append(element("span", "hint", occupation));
+    const links = schedule.songLinks?.[id] || {};
+    for (const [url, label] of [[links.youtube, "Vídeo"], [links.slides, "Slides"]]) {
+      if (!url || !validSharedLink(url)) continue;
+      const link = element("a", "text-button", label);
+      link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
+      row.append(link);
+    }
+    list.append(row);
+  }
+}
+$("#present-shared-program").addEventListener("click", () => {
+  const date = $("#repertoire-date").value;
+  if (!isManager() && !schedule.periods[date.slice(0, 7)]?.locked) return;
+  const personalEntries = repertoireEntries(date, repertoireSession);
+  const entries = (schedule.sharedSongs[date]?.[repertoireSession] || []).map(id =>
+    personalEntries.find(entry => entry.id === id) || { id, transpose: 0, capo: 0 });
+  openPresentation(entries);
+});
 $("#repertoire-back-schedule").addEventListener("click", () => showPage("schedule"));
 $("#repertoire-go-catalog").addEventListener("click", () => showPage("catalog"));
 $("#copy-shared-repertoire").addEventListener("click", async () => {
@@ -922,7 +967,11 @@ function normalizeSchedule(value) {
     members: Array.isArray(value.members) ? value.members : [],
     dates: Array.isArray(value.dates) ? value.dates : [],
     availability: value.availability && typeof value.availability === "object" ? value.availability : {},
+    availabilityBySession: value.availabilityBySession && typeof value.availabilityBySession === "object" ? value.availabilityBySession : {},
     assignments: value.assignments && typeof value.assignments === "object" ? value.assignments : {},
+    occupations: value.occupations && typeof value.occupations === "object" ? value.occupations : {},
+    sharedSongs: value.sharedSongs && typeof value.sharedSongs === "object" ? value.sharedSongs : {},
+    songLinks: value.songLinks && typeof value.songLinks === "object" ? value.songLinks : {},
     periods: value.periods && typeof value.periods === "object" ? value.periods : {},
     repertoires: value.repertoires && typeof value.repertoires === "object" ? value.repertoires : {},
     dateDescriptions: value.dateDescriptions && typeof value.dateDescriptions === "object" ? value.dateDescriptions : {}
@@ -1169,7 +1218,7 @@ function memberRoles(member) {
 }
 function periodOpen(month) {
   const period = schedule.periods[month];
-  return !!period && !period.locked && period.start <= today() && today() <= period.end;
+  return !!period && !period.locked && !period.votingClosed && period.start <= today() && today() <= period.end;
 }
 function scheduleStatus(message, type = "info") {
   const status = $("#schedule-status");
@@ -1199,26 +1248,46 @@ async function postAdmin(body) {
   }
   return result;
 }
-function cacheSchedule(value) { persist(KEYS.schedule, value); schedule = value; }
+function cacheSchedule(value) {
+  if (!apiUrl || !isManager()) persist(KEYS.schedule, value);
+  schedule = value;
+}
 async function loadSchedule() {
   if (!apiUrl) {
     scheduleStatus("Modo local: esta escala existe apenas neste aparelho. Configure o Apps Script para compartilhar.", "warning");
     renderSchedule();
     return;
   }
+  const readId = ++scheduleReadId;
+  const actorId = profile?.id || "";
+  const manager = isManager();
   scheduleStatus("Carregando a escala compartilhada…", "loading");
   try {
-    const response = await fetch(apiUrl, { cache: "no-store" });
-    if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
-    const result = await response.json();
+    let result;
+    if (manager) result = await postAdmin({ action: "adminGetPlanning" });
+    else {
+      const url = new URL(apiUrl);
+      if (profile?.id) url.searchParams.set("memberId", profile.id);
+      const response = await fetch(url.href, { cache: "no-store" });
+      if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+      result = await response.json();
+    }
+    if (readId !== scheduleReadId || profile?.id !== actorId || isManager() !== manager) return;
     if (result.error) throw new Error(result.error);
     scheduleSupportsRepertoires = Object.prototype.hasOwnProperty.call(result, "repertoires");
     scheduleSupportsDescriptions = Object.prototype.hasOwnProperty.call(result, "dateDescriptions");
+    scheduleSupportsPlanning = Object.prototype.hasOwnProperty.call(result, "occupations") &&
+      Object.prototype.hasOwnProperty.call(result, "availabilityBySession");
+    if (!scheduleSupportsPlanning) throw new Error("Atualize e reimplante o Apps Script para usar a votação por turnos.");
     cacheSchedule(normalizeSchedule(result));
+    schedulePlanningActor = manager ? actorId : "";
     scheduleStatus(scheduleSupportsRepertoires ? "Escala compartilhada atualizada. Alterações exigem conexão." : "Atualize e reimplante o Apps Script antes de salvar repertórios ou perfis com vários vocais.", scheduleSupportsRepertoires ? "success" : "warning");
   } catch (error) {
+    if (readId !== scheduleReadId || profile?.id !== actorId || isManager() !== manager) return;
+    schedulePlanningActor = "";
     scheduleSupportsRepertoires = false;
     scheduleSupportsDescriptions = false;
+    scheduleSupportsPlanning = false;
     console.error("Falha ao carregar escala compartilhada.", error);
     scheduleStatus(`Sem acesso à escala compartilhada: ${error.message}. Exibindo a última cópia local; alterações não serão enviadas offline.`, "error");
   }
@@ -1227,11 +1296,14 @@ async function loadSchedule() {
 async function updateSchedule(kind, data) {
   if (scheduleBusy) { notify("Aguarde a operação anterior terminar.", "warning"); return false; }
   scheduleBusy = true;
+  const actorId = profile?.id;
+  const manager = isManager();
+  scheduleReadId++;
   try {
     let updated;
     if (apiUrl) {
-      if (!scheduleSupportsRepertoires) throw new Error("Atualize e reimplante o Apps Script e conecte-se à escala antes de salvar.");
-      const credentials = kind === "save" ? await leaderCredentials() : {};
+      if (!scheduleSupportsPlanning) throw new Error("Atualize e reimplante o Apps Script e conecte-se à escala antes de salvar.");
+      const credentials = manager ? await leaderCredentials() : {};
       try {
         updated = await postSchedule({ action: kind, ...data, ...credentials });
       } catch (error) {
@@ -1243,10 +1315,12 @@ async function updateSchedule(kind, data) {
       updated = normalizeSchedule(structuredClone(schedule));
       if (kind === "register") {
         updated.members = [...updated.members.filter(member => member.id !== data.member.id), data.member];
-      } else if (kind === "availability") {
-        const values = new Set(updated.availability[data.memberId] || []);
+      } else if (kind === "availabilitySession") {
+        const votes = updated.availabilityBySession[data.memberId] || { morning: [], evening: [] };
+        const values = new Set(votes[data.session] || []);
         if (data.available) values.add(data.date); else values.delete(data.date);
-        updated.availability[data.memberId] = [...values].sort();
+        votes[data.session] = [...values].sort();
+        updated.availabilityBySession[data.memberId] = votes;
       } else if (kind === "addRepertoire") {
         const existing = updated.repertoires[data.date] || { morning: [], evening: [] };
         if (existing[data.session].some(entry => entry.id === data.entry.id)) throw new Error("A música já está neste turno.");
@@ -1257,7 +1331,9 @@ async function updateSchedule(kind, data) {
       }
       updated.version++;
     }
+    if (profile?.id !== actorId || isManager() !== manager) throw new Error("O perfil mudou durante a operação; ela pode ter sido salva. Atualize a escala.");
     cacheSchedule(updated);
+    schedulePlanningActor = manager ? actorId : "";
     scheduleStatus(apiUrl ? "Escala compartilhada atualizada." : "Modo local: alterações ficam somente neste aparelho.", "success");
     renderSchedule();
     return true;
@@ -1279,6 +1355,13 @@ async function registerMember() {
 }
 async function saveAdmin(mutator) {
   if (!isManager()) return false;
+  if (apiUrl && schedulePlanningActor !== profile.id) {
+    await loadSchedule();
+    if (schedulePlanningActor !== profile.id) {
+      notify("Não foi possível carregar o planejamento atualizado para este perfil.", "error");
+      return false;
+    }
+  }
   const next = structuredClone(schedule);
   mutator(next);
   return updateSchedule("save", { expectedVersion: schedule.version, schedule: next });
@@ -1322,29 +1405,41 @@ function createScheduleSuggestion(month) {
   const dates = scheduleDates(month).filter(date => date >= today());
   const counts = Object.fromEntries(schedule.members.map(member => [member.id, 0]));
   const assignments = {};
-  const roles = [...VOCALS, ...INSTRUMENTS];
+  const occupations = {};
   for (const date of dates) {
-    const candidates = schedule.members.filter(member => (schedule.availability[member.id] || []).includes(date));
-    const selected = [];
-    const availableRoles = roles.filter(role => candidates.some(member => memberRoles(member).includes(role)));
-    availableRoles.sort((a, b) => candidates.filter(member => memberRoles(member).includes(a)).length -
-      candidates.filter(member => memberRoles(member).includes(b)).length);
-    for (const role of availableRoles) {
-      const eligible = candidates.filter(member => !selected.includes(member) && memberRoles(member).includes(role))
-        .sort((a, b) => rolePriority(a, role) - rolePriority(b, role) ||
-          counts[a.id] - counts[b.id] || a.name.localeCompare(b.name, "pt-BR"));
-      if (eligible.length) {
-        selected.push(eligible[0]);
-        counts[eligible[0].id]++;
+    occupations[date] = {};
+    for (const session of ["morning", "evening"]) {
+      const candidates = schedule.members.filter(member =>
+        (schedule.availabilityBySession[member.id]?.[session] || []).includes(date));
+      const selected = new Map();
+      for (const [roles, field] of [[INSTRUMENTS, "instrument"], [VOCALS, "vocal"]]) {
+        const availableRoles = roles.filter(role => candidates.some(member => memberRoles(member).includes(role)));
+        availableRoles.sort((a, b) => candidates.filter(member => memberRoles(member).includes(a)).length -
+          candidates.filter(member => memberRoles(member).includes(b)).length);
+        for (const role of availableRoles) {
+          const eligible = candidates.filter(member => !selected.get(member.id)?.[field] && memberRoles(member).includes(role))
+            .sort((a, b) => rolePriority(a, role) - rolePriority(b, role) ||
+              counts[a.id] - counts[b.id] || a.name.localeCompare(b.name, "pt-BR"));
+          if (!eligible.length) continue;
+          const member = eligible[0];
+          if (!selected.has(member.id)) {
+            selected.set(member.id, { memberId: member.id, instrument: "", vocal: "" });
+            counts[member.id]++;
+          }
+          selected.get(member.id)[field] = role;
+        }
       }
+      occupations[date][session] = [...selected.values()];
     }
-    assignments[date] = selected.map(member => member.id);
+    assignments[date] = [...new Set(["morning", "evening"].flatMap(session =>
+      occupations[date][session].map(item => item.memberId)))];
   }
   const assignedDateCount = dates.filter(date => assignments[date].length > 0).length;
   return {
     month,
     dates,
     assignments,
+    occupations,
     assignedDateCount,
     emptyDates: dates.filter(date => assignments[date].length === 0),
     assignmentCount: Object.values(assignments).reduce((sum, ids) => sum + ids.length, 0)
@@ -1376,10 +1471,15 @@ function renderScheduleSuggestion(suggestion) {
     const header = element("div", "suggestion-preview-heading");
     header.append(element("strong", "", dateLabel(date)));
     if (schedule.dates.includes(date)) header.append(element("span", "date-kind", "Data especial"));
-    const names = suggestion.assignments[date].map(id => members.get(id)).filter(Boolean)
-      .map(member => `${member.name} · ${memberRoles(member).join(", ") || "Membro"}`);
-    row.append(header, element("p", names.length ? "suggestion-team" : "suggestion-empty",
-      names.length ? names.join(" · ") : "Sem disponibilidade marcada."));
+    row.append(header);
+    for (const [session, label] of [["morning", "Manhã"], ["evening", "Noite"]]) {
+      const names = suggestion.occupations[date][session].map(item => {
+        const member = members.get(item.memberId);
+        return member ? `${member.name} (${[item.instrument, item.vocal].filter(Boolean).join(" + ")})` : "";
+      }).filter(Boolean);
+      row.append(element("p", names.length ? "suggestion-team" : "suggestion-empty",
+        `${label}: ${names.length ? names.join(" · ") : "Sem disponibilidade marcada."}`));
+    }
     preview.append(row);
   }
   const applyButton = $("#apply-schedule-suggestion");
@@ -1388,13 +1488,141 @@ function renderScheduleSuggestion(suggestion) {
   applyButton.disabled = suggestion.assignmentCount === 0;
   applyButton.textContent = suggestion.assignmentCount ? "Aplicar e substituir equipes" : "Sem equipe para aplicar";
 }
+function roleIcon(role) {
+  if (VOCALS.includes(role)) return "🎤";
+  if (role === "Teclado") return "🎹";
+  if (role === "Bateria") return "🥁";
+  if (role === "Flauta") return "🎵";
+  return "🎸";
+}
+function updateDateAssignments(next, date) {
+  const day = next.occupations[date] || {};
+  next.assignments[date] = [...new Set(["morning", "evening"].flatMap(session =>
+    (day[session] || []).map(item => item.memberId)))];
+}
+function renderTurnTeam(date, session, members, editable) {
+  const section = element("section", "schedule-turn");
+  section.append(element("h4", "", session === "morning" ? "☀ Manhã" : "☾ Noite"));
+  const entries = schedule.occupations[date]?.[session] || [];
+  const list = element("div", "occupation-list");
+  for (const role of [...INSTRUMENTS, ...VOCALS]) {
+    const names = entries.filter(item => item.instrument === role || item.vocal === role)
+      .map(item => members.get(item.memberId)?.name).filter(Boolean);
+    const line = element("div", "occupation-line");
+    const icon = element("span", "occupation-icon", roleIcon(role));
+    icon.setAttribute("aria-hidden", "true");
+    line.append(icon, element("strong", "", role), element("span", "occupation-names", names.join(", ") || "A definir"));
+    list.append(line);
+  }
+  section.append(list);
+  if (editable) {
+    const available = schedule.members.filter(member =>
+      (schedule.availabilityBySession[member.id]?.[session] || []).includes(date));
+    section.append(element("p", "hint", `Votaram disponíveis: ${available.map(member => member.name).join(", ") || "ninguém"}.`));
+    const editor = element("details", "occupation-editor");
+    const editorKey = `${date}:${session}`;
+    editor.open = openScheduleEditors.has(editorKey);
+    editor.addEventListener("toggle", () => {
+      if (editor.open) openScheduleEditors.add(editorKey);
+      else openScheduleEditors.delete(editorKey);
+    });
+    editor.append(element("summary", "", "Ajustar ocupações"));
+    for (const member of schedule.members) {
+      const current = entries.find(item => item.memberId === member.id) || { instrument: "", vocal: "" };
+      const line = element("div", "occupation-editor-row");
+      const label = element("strong", "", member.name + (available.includes(member) ? "" : " · sem voto neste turno"));
+      const instrument = document.createElement("select");
+      const vocal = document.createElement("select");
+      instrument.setAttribute("aria-label", `Instrumento de ${member.name} em ${dateLabel(date)} ${session === "morning" ? "manhã" : "noite"}`);
+      vocal.setAttribute("aria-label", `Vocal de ${member.name} em ${dateLabel(date)} ${session === "morning" ? "manhã" : "noite"}`);
+      instrument.append(new Option("Sem instrumento", ""), ...INSTRUMENTS.map(role => new Option(role, role)));
+      vocal.append(new Option("Sem vocal", ""), ...VOCALS.map(role => new Option(role, role)));
+      instrument.value = current.instrument || "";
+      vocal.value = current.vocal || "";
+      const save = async () => {
+        const instrumentValue = instrument.value;
+        const vocalValue = vocal.value;
+        instrument.disabled = true; vocal.disabled = true;
+        const ok = await saveAdmin(next => {
+          const day = next.occupations[date] || { morning: [], evening: [] };
+          day[session] = (day[session] || []).filter(item => item.memberId !== member.id);
+          if (instrumentValue || vocalValue) day[session].push({ memberId: member.id, instrument: instrumentValue, vocal: vocalValue });
+          next.occupations[date] = day;
+          updateDateAssignments(next, date);
+        });
+        if (!ok) renderSchedule();
+      };
+      instrument.addEventListener("change", save);
+      vocal.addEventListener("change", save);
+      line.append(label, instrument, vocal);
+      editor.append(line);
+    }
+    section.append(editor);
+    section.append(renderProgramEditor(date, session));
+  }
+  return section;
+}
+function validSharedLink(value) {
+  if (!value) return true;
+  try { return value.length <= 2000 && new URL(value).protocol === "https:"; }
+  catch (error) { return false; }
+}
+function renderProgramEditor(date, session) {
+  const box = element("div", "program-editor");
+  box.append(element("strong", "", "Músicas do turno"));
+  const ids = schedule.sharedSongs[date]?.[session] || [];
+  for (const id of ids) {
+    const song = songs.find(item => item.id === id);
+    const item = element("div", "program-song");
+    item.append(element("strong", "", song?.title || `Música indisponível (${id})`));
+    const youtube = document.createElement("input");
+    const slides = document.createElement("input");
+    youtube.type = slides.type = "url";
+    youtube.placeholder = "Link HTTPS do YouTube";
+    slides.placeholder = "Link HTTPS dos slides";
+    youtube.setAttribute("aria-label", `Link de vídeo: ${song?.title || id}`);
+    slides.setAttribute("aria-label", `Link dos slides: ${song?.title || id}`);
+    youtube.value = schedule.songLinks[id]?.youtube || "";
+    slides.value = schedule.songLinks[id]?.slides || "";
+    const saveLinks = button("Salvar links", "subtle", async event => {
+      const video = youtube.value.trim();
+      const slide = slides.value.trim();
+      if (!validSharedLink(video) || !validSharedLink(slide)) { notify("Informe links HTTPS válidos ou deixe o campo vazio.", "warning"); return; }
+      await runScheduleAction(event.currentTarget, "Salvando links…", "Links salvos.",
+        () => saveAdmin(next => { next.songLinks[id] = { youtube: video, slides: slide }; }));
+    });
+    const remove = button("Remover música", "subtle", async event => {
+      await runScheduleAction(event.currentTarget, "Removendo música…", "Música removida.",
+        () => saveAdmin(next => { next.sharedSongs[date][session] = next.sharedSongs[date][session].filter(itemId => itemId !== id); }));
+    });
+    item.append(youtube, slides, saveLinks, remove);
+    box.append(item);
+  }
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", `Adicionar música para ${dateLabel(date)} ${session === "morning" ? "manhã" : "noite"}`);
+  select.append(new Option("Escolha uma música…", ""));
+  songs.filter(song => !ids.includes(song.id)).forEach(song => select.append(new Option(song.title, song.id)));
+  const add = button("Adicionar música", "subtle", async event => {
+    if (!select.value) { notify("Escolha uma música.", "warning"); return; }
+    const id = select.value;
+    await runScheduleAction(event.currentTarget, "Adicionando música…", "Música adicionada.", () => saveAdmin(next => {
+      const day = next.sharedSongs[date] || { morning: [], evening: [] };
+      day[session] = [...(day[session] || []), id];
+      next.sharedSongs[date] = day;
+    }));
+  });
+  box.append(select, add);
+  return box;
+}
 function renderSchedule() {
   if (!validProfile(profile)) return;
   const month = $("#schedule-month").value;
   const period = schedule.periods[month];
   $("#period-start").value = period?.start || "";
   $("#period-end").value = period?.end || "";
-  $("#lock-schedule").textContent = period?.locked ? "Reabrir escala" : "Fixar escala";
+  $("#close-voting").textContent = period?.votingClosed ? "Reabrir votação" : "Encerrar votação";
+  $("#close-voting").disabled = !!period?.locked;
+  $("#lock-schedule").textContent = period?.locked ? "Reabrir planejamento" : "Publicar escala";
   const members = new Map(schedule.members.map(member => [member.id, member]));
   const list = $("#schedule-dates");
   list.replaceChildren();
@@ -1406,7 +1634,8 @@ function renderSchedule() {
     const header = element("div", "schedule-day-header");
     const details = element("div", "schedule-day-details");
     details.id = `schedule-day-details-${date}`;
-    details.hidden = !expandedScheduleDates.has(date);
+    const canView = isManager() || period?.locked === true;
+    details.hidden = !canView || !expandedScheduleDates.has(date);
     const toggle = button("", "schedule-day-toggle", () => {
       if (details.hidden) expandedScheduleDates.add(date);
       else expandedScheduleDates.delete(date);
@@ -1415,6 +1644,7 @@ function renderSchedule() {
     });
     toggle.setAttribute("aria-controls", details.id);
     toggle.setAttribute("aria-expanded", String(!details.hidden));
+    toggle.disabled = !canView;
     const title = element("span", "schedule-day-title");
     title.append(element("strong", "", dateLabel(date)));
     if (schedule.dateDescriptions[date]) title.append(element("span", "schedule-day-description", schedule.dateDescriptions[date]));
@@ -1434,7 +1664,7 @@ function renderSchedule() {
           }));
       }));
     }
-    if (isSunday(date)) header.append(button("Repertório", "subtle", () => {
+    if (canView) header.append(button("Repertório", "subtle", () => {
       $("#repertoire-date").value = date;
       repertoireReturnToSchedule = true;
       showPage("repertoire");
@@ -1448,61 +1678,36 @@ function renderSchedule() {
       }));
     }
     row.append(header);
-    const assigned = schedule.assignments[date] || [];
-    const team = element("div");
-    details.append(element("strong", "schedule-team-heading", "Participantes"));
-    if (!assigned.length) team.append(element("p", "", "Equipe ainda não definida."));
-    for (const id of assigned) {
-      const member = members.get(id);
-      if (!member) continue;
-      const chip = element("span", "member-chip", `${member.name} · ${memberRoles(member).join(", ") || "Membro"}`);
-      if (isManager() && !period?.locked) {
-        const removeAssignment = button("×", "", async event => {
-          await runScheduleAction(event.currentTarget, "Atualizando…", "Membro removido desta data.",
-            () => saveAdmin(next => { next.assignments[date] = assigned.filter(item => item !== id); }));
-        });
-        removeAssignment.setAttribute("aria-label", `Remover ${member.name} da escala de ${dateLabel(date)}`);
-        chip.append(removeAssignment);
-      }
-      team.append(chip);
+    if (canView) {
+      details.append(element("strong", "schedule-team-heading", "Ocupações"));
+      for (const session of ["morning", "evening"]) details.append(renderTurnTeam(date, session, members, isManager() && !period?.locked));
     }
-    details.append(team);
     row.append(details);
-    const availability = element("label", "choices");
-    const input = document.createElement("input");
-    input.type = "checkbox"; input.checked = (schedule.availability[profile.id] || []).includes(date);
     const votingOpen = periodOpen(month);
     const datePassed = date < today();
-    input.disabled = !votingOpen || datePassed;
-    if (datePassed && input.checked) input.title = "Disponibilidade registrada anteriormente; esta data já passou.";
-    input.addEventListener("change", async () => {
-      const selected = input.checked;
-      input.disabled = true;
-      notify("Salvando disponibilidade…", "loading");
-      const updated = await registerMember() && await updateSchedule("availability", { memberId: profile.id, date, available: selected });
-      if (!updated) renderSchedule();
-      else notify("Disponibilidade atualizada.", apiUrl ? "success" : "warning");
-    });
-    availability.append(input, document.createTextNode(datePassed ? "Data já passou" : votingOpen ? "Posso servir nesta data" : "Votação fechada"));
-    row.append(availability);
-    if (isManager() && !period?.locked) {
-      const select = document.createElement("select");
-      select.setAttribute("aria-label", `Adicionar membro em ${dateLabel(date)}`);
-      select.append(new Option("Adicionar membro à escala...", ""));
-      for (const member of schedule.members.filter(item => !assigned.includes(item.id))) select.append(new Option(`${member.name} (${memberRoles(member).join(", ")})`, member.id));
-      select.addEventListener("change", async () => {
-        if (!select.value) return;
-        const memberId = select.value;
-        select.disabled = true;
-        notify("Atualizando a equipe da data…", "loading");
-        const updated = await saveAdmin(next => { next.assignments[date] = [...assigned, memberId]; });
-        if (updated) notify("Membro adicionado à data.", apiUrl ? "success" : "warning");
-        else if ($("#toast").dataset.type === "loading") notify("Não foi possível atualizar a equipe.", "error");
+    const votes = element("div", "schedule-votes");
+    for (const [session, label] of [["morning", "Manhã"], ["evening", "Noite"]]) {
+      const availability = element("label", "choices");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = (schedule.availabilityBySession[profile.id]?.[session] || []).includes(date);
+      input.disabled = !votingOpen || datePassed;
+      input.addEventListener("change", async () => {
+        const selected = input.checked;
+        input.disabled = true;
+        notify("Salvando disponibilidade…", "loading");
+        const updated = await registerMember() && await updateSchedule("availabilitySession", { memberId: profile.id, date, session, available: selected });
+        if (!updated) renderSchedule();
+        else notify("Disponibilidade atualizada.", apiUrl ? "success" : "warning");
       });
-      details.append(select);
+      availability.append(input, document.createTextNode(label));
+      votes.append(availability);
     }
+    row.append(votes);
+    if (!votingOpen || datePassed) row.append(element("p", "hint", datePassed ? "Data já passou" : "Votação fechada"));
+    if (!canView) row.append(element("p", "hint", "Ocupações e músicas aparecem após a publicação da escala."));
     row.addEventListener("click", event => {
-      if (!event.target.closest("button, input, select, label, a")) toggle.click();
+      if (!event.target.closest("button, input, select, label, a, .schedule-day-details")) toggle.click();
     });
     list.append(row);
   }
@@ -1683,17 +1888,29 @@ $("#save-period").addEventListener("click", async () => {
   const start = $("#period-start").value;
   const end = $("#period-end").value;
   if (!month || !start || !end || start > end) { notify("Informe um período de votação válido.", "warning"); return; }
+  if (schedule.periods[month]?.locked) { notify("Reabra o planejamento antes de alterar o período.", "warning"); return; }
   await runScheduleAction($("#save-period"), "Salvando período…", "Período de votação salvo.",
-    () => saveAdmin(next => { next.periods[month] = { start, end, locked: next.periods[month]?.locked || false }; }));
+    () => saveAdmin(next => { next.periods[month] = { start, end, locked: false, votingClosed: next.periods[month]?.votingClosed || false }; }));
+});
+$("#close-voting").addEventListener("click", async event => {
+  const month = $("#schedule-month").value;
+  const period = schedule.periods[month];
+  if (!period) { notify("Defina o período antes de encerrar a votação.", "warning"); return; }
+  if (period.locked) { notify("Reabra o planejamento antes de alterar a votação.", "warning"); return; }
+  const closed = !period.votingClosed;
+  await runScheduleAction(event.currentTarget, "Atualizando votação…", closed ? "Votação encerrada." : "Votação reaberta.",
+    () => saveAdmin(next => { next.periods[month].votingClosed = closed; }),
+    () => schedule.periods[month]?.votingClosed ? "Reabrir votação" : "Encerrar votação");
 });
 $("#lock-schedule").addEventListener("click", async () => {
   const month = $("#schedule-month").value;
-  if (!schedule.periods[month]) { notify("Defina o período antes de fixar a escala.", "warning"); return; }
+  if (!schedule.periods[month]) { notify("Defina o período antes de publicar a escala.", "warning"); return; }
   const locking = !schedule.periods[month].locked;
-  await runScheduleAction($("#lock-schedule"), locking ? "Fixando escala…" : "Reabrindo escala…",
-    locking ? "Escala fixada." : "Escala reaberta.",
+  if (locking && !schedule.periods[month].votingClosed) { notify("Encerre a votação antes de publicar a escala.", "warning"); return; }
+  await runScheduleAction($("#lock-schedule"), locking ? "Publicando escala…" : "Reabrindo planejamento…",
+    locking ? "Escala publicada." : "Planejamento reaberto.",
     () => saveAdmin(next => { next.periods[month].locked = locking; }),
-    () => schedule.periods[month]?.locked ? "Reabrir escala" : "Fixar escala");
+    () => schedule.periods[month]?.locked ? "Reabrir planejamento" : "Publicar escala");
 });
 $("#add-date").addEventListener("click", async () => {
   const date = $("#special-date").value;
@@ -1717,6 +1934,7 @@ $("#generate-schedule").addEventListener("click", () => {
   const month = $("#schedule-month").value;
   if (!month) { notify("Escolha o mês antes de gerar uma sugestão.", "warning"); return; }
   if (schedule.periods[month]?.locked) { notify("Reabra a escala antes de gerar.", "warning"); return; }
+  if (!schedule.periods[month]?.votingClosed) { notify("Encerre a votação antes de gerar a sugestão.", "warning"); return; }
   pendingScheduleSuggestion = createScheduleSuggestion(month);
   renderScheduleSuggestion(pendingScheduleSuggestion);
   $("#schedule-suggestion-dialog").showModal();
@@ -1727,7 +1945,10 @@ $("#apply-schedule-suggestion").addEventListener("click", async event => {
   const summary = `Sugestão aplicada: ${suggestion.assignedDateCount} de ${suggestion.dates.length} datas com equipe.`;
   await runScheduleAction(event.currentTarget, "Aplicando sugestão…", summary, async () => {
     const saved = await saveAdmin(next => {
-      for (const date of suggestion.dates) next.assignments[date] = suggestion.assignments[date];
+      for (const date of suggestion.dates) {
+        next.assignments[date] = suggestion.assignments[date];
+        next.occupations[date] = suggestion.occupations[date];
+      }
     });
     if (saved) {
       $("#schedule-suggestion-dialog").close();
@@ -1740,15 +1961,31 @@ $("#apply-schedule-suggestion").addEventListener("click", async event => {
   });
 });
 $("#copy-schedule").addEventListener("click", async () => {
+  if (!isManager()) { notify("Somente líder ou sublíder pode copiar o planejamento.", "warning"); return; }
   const members = new Map(schedule.members.map(member => [member.id, member]));
-  const lines = scheduleDates($("#schedule-month").value).map(date => {
-    const names = (schedule.assignments[date] || []).map(id => members.get(id)).filter(Boolean)
-      .map(member => `${member.name} (${memberRoles(member).join(", ")})`).join(", ");
-    return `${dateLabel(date)}: ${names || "a definir"}`;
-  });
+  const lines = [`🎶 *Escala de louvor — ${$("#schedule-month").value}*`];
+  for (const date of scheduleDates($("#schedule-month").value)) {
+    lines.push("", `📅 *${dateLabel(date)}${schedule.dateDescriptions[date] ? ` — ${schedule.dateDescriptions[date]}` : ""}*`);
+    for (const [session, label] of [["morning", "☀️ Manhã"], ["evening", "🌙 Noite"]]) {
+      lines.push("", `*${label}*`);
+      const entries = schedule.occupations[date]?.[session] || [];
+      if (!entries.length) lines.push("👥 Ocupações: a definir");
+      for (const item of entries) {
+        const member = members.get(item.memberId);
+        if (member) lines.push(`🎵 ${member.name}: ${[item.instrument, item.vocal].filter(Boolean).join(" + ")}`);
+      }
+      const ids = schedule.sharedSongs[date]?.[session] || [];
+      if (!ids.length) lines.push("🎼 Músicas: a definir");
+      for (const id of ids) {
+        const song = songs.find(item => item.id === id);
+        const links = schedule.songLinks[id] || {};
+        lines.push(`🎼 ${song?.title || `Música indisponível (${id})`}`, `▶️ YouTube: ${links.youtube || "________________"}`, `📽️ Slides: ${links.slides || "________________"}`);
+      }
+    }
+  }
   try {
-    await navigator.clipboard.writeText(`Escala de louvor — ${$("#schedule-month").value}\n\n${lines.join("\n")}`);
-    notify("Escala copiada.");
+    await navigator.clipboard.writeText(lines.join("\n"));
+    notify("Mensagem para WhatsApp copiada.");
   } catch (error) { notify("Não foi possível copiar. Confira a permissão de acesso à área de transferência."); }
 });
 

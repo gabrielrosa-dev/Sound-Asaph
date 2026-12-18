@@ -71,7 +71,7 @@ function service(initialFiles = {}, initialSheetRows = []) {
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "apps-script", "Code.gs"), "utf8"), context);
   const post = body => JSON.parse(context.doPost({ postData: { contents: JSON.stringify(body) } }));
-  return { post, get: () => JSON.parse(context.doGet()),
+  return { post, get: memberId => JSON.parse(context.doGet({ parameter: { memberId } })),
     getCapabilities: () => JSON.parse(context.doGet({ parameter: { action: "capabilities" } })),
     getPersonal: name => JSON.parse(context.doGet({ parameter: { action: "personalRepertoire", name } })),
     getUsersSheet: () => sheetRows.map(row => [...row]),
@@ -80,7 +80,7 @@ function service(initialFiles = {}, initialSheetRows = []) {
 
 test("Apps Script declara suporte a papéis fixos", () => {
   const api = service();
-  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false });
+  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, sharedPlanning: true });
 });
 
 test("líder único migra administradores e protege nomeações, conta e senha", () => {
@@ -175,6 +175,9 @@ test("cópia de repertório compartilhado anterior não sobrescreve ajustes pess
   const api = service();
   const date = "2026-12-13";
   const shared = { id: "musica", transpose: 0, capo: 0 };
+  const initial = api.get();
+  initial.periods["2026-12"] = { start: "2026-12-01", end: "2026-12-05", locked: true, votingClosed: true };
+  assert.ok(!api.post({ action: "save", password: "test-secret", expectedVersion: initial.version, schedule: initial }).error);
   api.post({ action: "addRepertoire", date, session: "morning", entry: shared });
   api.post({ action: "addRepertoire", date, session: "morning", entry: { id: "outra", transpose: 1, capo: 0 } });
   api.post({ action: "personalSet", name: "Pessoa", date, session: "morning", entry: { ...shared, capo: 2 } });
@@ -327,7 +330,7 @@ test("admin autentica edição e desativação, preservando o repertório pessoa
   assert.equal(deactivated.user.active, false);
   assert.equal(api.get().members.length, 0);
   assert.deepEqual(api.get().availability, {});
-  assert.deepEqual(api.get().assignments["2026-12-13"], []);
+  assert.deepEqual(JSON.parse(api.getLegacy("escala.json")).assignments["2026-12-13"], []);
   assert.equal(api.getPersonal("Maria.Silva").active, false);
   assert.equal(api.getPersonal("Maria.Silva").repertoires["2026-12-13"].morning.length, 1);
   assert.match(api.post({ action: "register", member: { ...profile, name: "Maria.Silva" } }).error, /desativado/);
@@ -336,6 +339,16 @@ test("admin autentica edição e desativação, preservando o repertório pessoa
     expectedVersion: deactivated.user.version, active: true });
   assert.equal(reactivated.user.active, true);
   assert.equal(api.post({ action: "register", member: { ...profile, name: "Maria.Silva", instruments: ["Baixo"] } }).members.length, 1);
+});
+
+test("flauta e guitarra base podem ser salvas no perfil e na equipe", () => {
+  const api = service();
+  const newRoles = { id: "novas-funcoes", name: "Pessoa.Nova", instruments: ["Flauta", "Guitarra base"], vocals: ["Melodia"] };
+  const registered = api.post({ action: "register", member: newRoles });
+  assert.deepEqual(registered.members[0].instruments, ["Flauta", "Guitarra base"]);
+  const created = api.post({ action: "personalProfile", name: newRoles.name, createOnly: true,
+    profile: { ...newRoles, role: "member" } });
+  assert.deepEqual(created.profile.instruments, ["Flauta", "Guitarra base"]);
 });
 
 test("prioridades de instrumentos e vocais são preservadas e validadas", () => {
@@ -358,7 +371,8 @@ test("repertórios são salvos por domingo e turno e preservados em clientes ant
     evening: [{ id: "musica", transpose: -1, capo: 0 }]
   };
   const saved = api.post({ action: "save", password: "test-secret", expectedVersion: initial.version, schedule: initial });
-  assert.deepEqual(api.get().repertoires["2026-12-06"], initial.repertoires["2026-12-06"]);
+  assert.deepEqual(saved.repertoires["2026-12-06"], initial.repertoires["2026-12-06"]);
+  assert.equal(api.get().repertoires["2026-12-06"], undefined);
   delete saved.repertoires;
   const oldClient = api.post({ action: "save", password: "test-secret", expectedVersion: saved.version, schedule: saved });
   assert.deepEqual(oldClient.repertoires["2026-12-06"], initial.repertoires["2026-12-06"]);
@@ -373,14 +387,15 @@ test("membros adicionam músicas sem senha, sem sobrescrever outras entradas ou 
   const entry = { id: "musica", transpose: 2, capo: 3 };
   const added = api.post({ action: "addRepertoire", date: "2026-12-06", session: "morning", entry });
   assert.equal(added.version, initial.version + 1);
-  assert.deepEqual(added.repertoires["2026-12-06"].morning, [entry]);
+  assert.equal(added.repertoires["2026-12-06"], undefined);
   assert.deepEqual(added.members, initial.members);
   assert.match(api.post({ action: "addRepertoire", date: "2026-12-06", session: "morning", entry: { ...entry, capo: 5 } }).error, /já está/);
   assert.match(api.post({ action: "addRepertoire", date: "2026-12-07", session: "morning", entry }).error, /inválida/);
   assert.match(api.post({ action: "addRepertoire", date: "2026-12-06", session: "evening", entry: { ...entry, capo: 13 } }).error, /inválida/);
   assert.deepEqual(api.get(), added);
   const otherTurn = api.post({ action: "addRepertoire", date: "2026-12-06", session: "evening", entry });
-  assert.deepEqual(otherTurn.repertoires["2026-12-06"].evening, [entry]);
+  assert.equal(otherTurn.repertoires["2026-12-06"], undefined);
+  assert.deepEqual(JSON.parse(api.getLegacy("escala.json")).repertoires["2026-12-06"].evening, [entry]);
 });
 
 test("senha e versão evitam sobrescrever alterações concorrentes", () => {
@@ -405,6 +420,266 @@ test("votação só altera datas válidas durante o período aberto", () => {
   const voted = api.post({ action: "availability", memberId: "one", date: "2026-12-03", available: true });
   assert.deepEqual(voted.availability.one, ["2026-12-03"]);
   voted.periods["2026-12"].locked = true;
+  voted.periods["2026-12"].votingClosed = true;
   api.post({ action: "save", password: "test-secret", expectedVersion: voted.version, schedule: voted });
   assert.match(api.post({ action: "availability", memberId: "one", date: "2026-12-03", available: false }).error, /fechado/);
+});
+
+function planningService(schedule) {
+  const rows = [
+    ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)", "ID do perfil", "Repertórios (JSON)", "Ativo"],
+    ["Lider.Um", "Lider.Um", 1, "admin", '["Teclado"]', "[]", "leader", "{}", true]
+  ];
+  const api = service({ "escala.json": JSON.stringify(schedule) }, rows);
+  api.setProperty("LEADER_NAME", "Lider.Um");
+  const token = api.post({ action: "leaderLogin", name: "Lider.Um", password: "test-secret" }).token;
+  assert.ok(token);
+  return { api, manager: { actor: "Lider.Um", leaderToken: token } };
+}
+
+function planningFixture() {
+  return {
+    version: 4,
+    members: [
+      { id: "one", name: "Pessoa.Um", instruments: ["Flauta"], vocals: ["Melodia"] },
+      { id: "two", name: "Pessoa.Dois", instruments: ["Baixo"], vocals: [] }
+    ],
+    dates: ["2026-12-03"],
+    periods: {
+      "2026-12": { start: "2026-12-01", end: "2026-12-05", locked: false, votingClosed: false },
+      "2027-01": { start: "2026-12-01", end: "2026-12-05", locked: true }
+    },
+    availability: { one: ["2026-12-03"], two: ["2026-12-06"] },
+    availabilityBySession: { two: { morning: ["2026-12-06"], evening: [] } },
+    assignments: { "2026-12-06": ["one"], "2027-01-03": ["two"] },
+    occupations: {
+      "2026-12-06": { morning: [{ memberId: "one", instrument: "Flauta", vocal: "Melodia" }], evening: [] },
+      "2027-01-03": { morning: [{ memberId: "two", instrument: "Baixo", vocal: "" }], evening: [] }
+    },
+    sharedSongs: {
+      "2026-12-06": { morning: ["unpublished", "both"], evening: [] },
+      "2027-01-03": { morning: ["published", "both"], evening: [] }
+    },
+    songLinks: {
+      unpublished: { youtube: "https://example.com/private", slides: "" },
+      published: { youtube: "https://example.com/published", slides: "" },
+      both: { youtube: "", slides: "https://example.com/slides" },
+      unused: { youtube: "https://example.com/unused", slides: "" }
+    }
+  };
+}
+
+test("votos independentes por turno coexistem com legado e respeitam o fechamento", () => {
+  const { api, manager } = planningService(planningFixture());
+  const vote = (date, session, available) => api.post({ action: "availabilitySession", memberId: "one", date, session, available });
+  assert.match(vote("2026-12-02", "morning", true).error, /não cadastrada/);
+  assert.match(vote("2026-12-03", "noite", true).error, /Turno/);
+  assert.match(vote("2026-12-03", "morning", "true").error, /inválida/);
+  assert.deepEqual(vote("2026-12-03", "morning", true).availabilityBySession.one, { morning: ["2026-12-03"], evening: [] });
+  assert.deepEqual(vote("2026-12-03", "evening", true).availabilityBySession.one, { morning: ["2026-12-03"], evening: ["2026-12-03"] });
+  const removed = vote("2026-12-03", "morning", false);
+  assert.deepEqual(removed.availabilityBySession.one, { morning: [], evening: ["2026-12-03"] });
+  assert.deepEqual(removed.availability.one, ["2026-12-03"]);
+  const full = api.post({ action: "adminGetPlanning", ...manager });
+  assert.deepEqual(full.availability.two, ["2026-12-06"]);
+  assert.deepEqual(full.availabilityBySession.two, { morning: ["2026-12-06"], evening: [] });
+  full.periods["2026-12"].votingClosed = true;
+  assert.ok(!api.post({ action: "save", ...manager, expectedVersion: full.version, schedule: full }).error);
+  assert.match(vote("2026-12-03", "evening", false).error, /fechado/);
+  assert.match(api.post({ action: "availability", memberId: "one", date: "2026-12-03", available: false }).error, /fechado/);
+  assert.match(vote("2027-01-03", "morning", true).error, /fechado/);
+});
+
+test("visão pública e respostas de escrita ocultam votos e planejamento não publicado", () => {
+  const fixture = planningFixture();
+  fixture.repertoires = {
+    "2026-12-06": { morning: [{ id: "privada", transpose: 0, capo: 0 }], evening: [] },
+    "2027-01-03": { morning: [{ id: "publicada", transpose: 0, capo: 0 }], evening: [] }
+  };
+  const { api, manager } = planningService(fixture);
+  const assertMask = (view, own) => {
+    assert.deepEqual(Object.keys(view.availability), own ? [own] : []);
+    assert.deepEqual(Object.keys(view.availabilityBySession), own === "two" ? ["two"] : []);
+    assert.deepEqual(Object.keys(view.assignments), ["2027-01-03"]);
+    assert.deepEqual(Object.keys(view.occupations), ["2027-01-03"]);
+    assert.deepEqual(Object.keys(view.sharedSongs), ["2027-01-03"]);
+    assert.deepEqual(Object.keys(view.repertoires), ["2027-01-03"]);
+    assert.deepEqual(Object.keys(view.songLinks).sort(), ["both", "published"]);
+    assert.equal(view.periods["2027-01"].votingClosed, true);
+    assert.ok(Number.isSafeInteger(view.version));
+  };
+  assertMask(api.get(), null);
+  assertMask(api.get("two"), "two");
+  assertMask(api.post({ action: "register", member: planningFixture().members[1] }), "two");
+  assertMask(api.post({ action: "availability", memberId: "two", date: "2026-12-06", available: true }), "two");
+  assertMask(api.post({ action: "availabilitySession", memberId: "two", date: "2026-12-06", session: "morning", available: true }), "two");
+  assertMask(api.post({ action: "addRepertoire", date: "2026-12-06", session: "morning",
+    entry: { id: "another", transpose: 0, capo: 0 } }), null);
+  assert.match(api.post({ action: "adminGetPlanning" }).error, /nome|Nome|líder/i);
+  assert.match(api.post({ action: "availability", actor: "Pessoa.Dois", memberId: "two", date: "2026-12-06", available: true }).error, /líder|sublíder/i);
+  const full = api.post({ action: "availabilitySession", ...manager, memberId: "one", date: "2026-12-06", session: "evening", available: true });
+  assert.deepEqual(Object.keys(full.availability).sort(), ["one", "two"]);
+  assert.ok(full.occupations["2026-12-06"]);
+  assert.ok(full.songLinks.unpublished);
+});
+
+test("clientes antigos preservam planejamento e votação, com remoção de membros e datas reais", () => {
+  const fixture = planningFixture();
+  fixture.availabilityBySession.one = { morning: ["2026-12-03"], evening: ["2026-12-03"] };
+  fixture.occupations["2026-12-03"] = { morning: [{ memberId: "one", instrument: "Flauta", vocal: "Melodia" }], evening: [] };
+  fixture.sharedSongs["2026-12-03"] = { morning: ["both"], evening: [] };
+  const { api, manager } = planningService(fixture);
+  const old = api.post({ action: "adminGetPlanning", ...manager });
+  for (const field of ["availabilityBySession", "occupations", "sharedSongs", "songLinks"]) delete old[field];
+  for (const period of Object.values(old.periods)) delete period.votingClosed;
+  let saved = api.post({ action: "save", ...manager, expectedVersion: old.version, schedule: old });
+  assert.equal(saved.periods["2027-01"].votingClosed, true);
+  assert.equal(saved.periods["2026-12"].votingClosed, false);
+  assert.deepEqual(saved.availabilityBySession.one, fixture.availabilityBySession.one);
+  assert.deepEqual(saved.songLinks, fixture.songLinks);
+  saved.members = saved.members.filter(member => member.id !== "two");
+  saved.dates = [];
+  saved = api.post({ action: "save", ...manager, expectedVersion: saved.version, schedule: saved });
+  assert.deepEqual(saved.availability.one, []);
+  assert.deepEqual(saved.availabilityBySession.one, { morning: [], evening: [] });
+  assert.equal(saved.availabilityBySession.two, undefined);
+  assert.equal(saved.occupations["2026-12-03"], undefined);
+  assert.equal(saved.sharedSongs["2026-12-03"], undefined);
+  assert.deepEqual(saved.occupations["2027-01-03"].morning, []);
+  assert.deepEqual(saved.songLinks.both, fixture.songLinks.both);
+});
+
+test("cliente antigo salvando visão pública não apaga votos alheios nem escala oculta", () => {
+  const { api, manager } = planningService(planningFixture());
+  const old = api.get("one");
+  for (const field of ["availabilityBySession", "occupations", "sharedSongs", "songLinks"]) delete old[field];
+  for (const period of Object.values(old.periods)) delete period.votingClosed;
+  const saved = api.post({ action: "save", ...manager, expectedVersion: old.version, schedule: old });
+  assert.deepEqual(saved.availability.two, ["2026-12-06"]);
+  assert.deepEqual(saved.assignments["2026-12-06"], ["one"]);
+  assert.deepEqual(saved.occupations["2026-12-06"].morning, [{ memberId: "one", instrument: "Flauta", vocal: "Melodia" }]);
+});
+
+test("publicação exige fechamento explícito e permite reabrir período publicado", () => {
+  const { api, manager } = planningService(planningFixture());
+  let full = api.post({ action: "adminGetPlanning", ...manager });
+  const save = schedule => api.post({ action: "save", ...manager, expectedVersion: schedule.version, schedule });
+  full.periods["2026-12"].locked = true;
+  assert.match(save(full).error, /Encerre/);
+  delete full.periods["2026-12"].votingClosed;
+  assert.match(save(full).error, /Encerre/);
+  full.periods["2026-12"].votingClosed = true;
+  full = save(full);
+  assert.ok(full.assignments["2026-12-06"]);
+  assert.ok(api.get().occupations["2026-12-06"]);
+  full.periods["2026-12"].locked = false;
+  full.periods["2026-12"].votingClosed = false;
+  full = save(full);
+  assert.equal(full.periods["2026-12"].votingClosed, false);
+  assert.ok(!api.post({ action: "availabilitySession", memberId: "one", date: "2026-12-06", session: "morning", available: true }).error);
+});
+
+test("ocupações e links aceitam funções combinadas e rejeitam dados inválidos explicitamente", () => {
+  const { api, manager } = planningService(planningFixture());
+  const full = api.post({ action: "adminGetPlanning", ...manager });
+  const save = schedule => api.post({ action: "save", ...manager, expectedVersion: full.version, schedule });
+  const copy = () => structuredClone(full);
+  const first = { memberId: "one", instrument: "Flauta", vocal: "Melodia" };
+  let next = copy();
+  next.occupations["2026-12-06"].evening = [first];
+  const saved = save(next);
+  assert.deepEqual(saved.occupations["2026-12-06"], { morning: [first], evening: [first] });
+  full.version = saved.version;
+  for (const bad of [
+    { ...first, instrument: ["Flauta", "Baixo"] },
+    { ...first, vocal: ["Melodia", "Tenor"] },
+    { ...first, instrument: "Desconhecido" },
+    { ...first, vocal: "Desconhecido" },
+    { ...first, instrument: "", vocal: "" }
+  ]) {
+    next = copy(); next.occupations["2026-12-06"].morning = [bad];
+    assert.match(save(next).error, /Ocupação/);
+  }
+  next = copy(); next.occupations["2026-12-06"].morning = [first, first];
+  assert.match(save(next).error, /duplicada/);
+  for (const bad of ["http://example.com", "https://", "https://example..com", "https://example.com/" + "a".repeat(2000), 42]) {
+    next = copy(); next.songLinks.both.youtube = bad;
+    assert.match(save(next).error, /Link/);
+  }
+  next = copy(); delete next.songLinks.unused;
+  next.sharedSongs["2026-12-06"].morning = ["both"];
+  const retained = save(next);
+  assert.equal(retained.songLinks.unused, undefined);
+  assert.deepEqual(retained.songLinks.both, full.songLinks.both);
+  assert.deepEqual(retained.sharedSongs["2027-01-03"].morning, ["published", "both"]);
+});
+
+test("repertório legado publicado revela seu link e desativação limpa votos e ocupações", () => {
+  const fixture = planningFixture();
+  fixture.repertoires = { "2027-01-03": { morning: [{ id: "unused", transpose: 0, capo: 0 }], evening: [] } };
+  const { api, manager } = planningService(fixture);
+  assert.ok(api.get().songLinks.unused);
+  const user = { id: "two", name: "Pessoa.Dois", role: "member", instruments: ["Baixo"], vocals: [] };
+  const created = api.post({ action: "personalProfile", name: user.name, profile: user, createOnly: true });
+  assert.equal(created.version, 1);
+  assert.equal(api.post({ action: "adminSetUserActive", ...manager, name: user.name, expectedVersion: 1, active: false }).user.active, false);
+  const full = api.post({ action: "adminGetPlanning", ...manager });
+  assert.equal(full.availability.two, undefined);
+  assert.equal(full.availabilityBySession.two, undefined);
+  assert.deepEqual(full.occupations["2027-01-03"].morning, []);
+  assert.deepEqual(full.assignments["2027-01-03"], []);
+});
+
+test("repertório compartilhado só é público e importável após publicação, sem apagar cópias pessoais", () => {
+  const fixture = planningFixture();
+  const privateEntry = { id: "privada", transpose: 2, capo: 1 };
+  const publicEntry = { id: "publicada", transpose: 1, capo: 0 };
+  const noPeriodEntry = { id: "sem-periodo", transpose: 0, capo: 2 };
+  fixture.repertoires = {
+    "2026-12-06": { morning: [privateEntry], evening: [] },
+    "2027-01-03": { morning: [publicEntry], evening: [] },
+    "2027-02-07": { morning: [noPeriodEntry], evening: [] }
+  };
+  const { api, manager } = planningService(fixture);
+  const oldCopy = { ...privateEntry, capo: 4 };
+  const local = { id: "local", transpose: 0, capo: 3 };
+  api.post({ action: "personalSet", name: "Pessoa", date: "2026-12-06", session: "morning", entry: oldCopy });
+
+  const publicView = api.get("one");
+  assert.deepEqual(Object.keys(publicView.repertoires), ["2027-01-03"]);
+  assert.deepEqual(publicView.repertoires["2027-01-03"].morning, [publicEntry]);
+  assert.equal(api.post({ action: "adminGetPlanning", ...manager }).repertoires["2026-12-06"].morning[0].id, "privada");
+  assert.match(api.post({ action: "personalImportShared", name: "Outra", date: "2026-12-06", session: "morning" }).error, /Não há/);
+  assert.match(api.post({ action: "personalImportShared", name: "Outra", date: "2027-02-07", session: "morning" }).error, /Não há/);
+  const localImport = api.post({ action: "personalImportShared", name: "Pessoa", date: "2026-12-06", session: "morning", entries: [local] });
+  assert.deepEqual(localImport.repertoires["2026-12-06"].morning, [oldCopy, local]);
+  assert.deepEqual(api.post({ action: "personalImportShared", name: "Outra", date: "2027-01-03", session: "morning" })
+    .repertoires["2027-01-03"].morning, [publicEntry]);
+
+  let full = api.post({ action: "adminGetPlanning", ...manager });
+  full.periods["2026-12"].votingClosed = true;
+  full.periods["2026-12"].locked = true;
+  full = api.post({ action: "save", ...manager, expectedVersion: full.version, schedule: full });
+  assert.deepEqual(api.get().repertoires["2026-12-06"].morning, [privateEntry]);
+  assert.deepEqual(api.post({ action: "personalImportShared", name: "Outra", date: "2026-12-06", session: "morning" })
+    .repertoires["2026-12-06"].morning, [privateEntry]);
+  full.periods["2026-12"].locked = false;
+  full = api.post({ action: "save", ...manager, expectedVersion: full.version, schedule: full });
+  assert.equal(api.get().repertoires["2026-12-06"], undefined);
+  assert.deepEqual(api.getPersonal("Outra").repertoires["2026-12-06"].morning, [privateEntry]);
+  assert.deepEqual(api.getPersonal("Pessoa").repertoires["2026-12-06"].morning, [oldCopy, local]);
+  assert.deepEqual(full.repertoires["2026-12-06"].morning, [privateEntry]);
+});
+
+test("salvamento de cliente antigo a partir de visão pública preserva repertório oculto", () => {
+  const fixture = planningFixture();
+  const privateEntry = { id: "privada", transpose: 2, capo: 1 };
+  fixture.repertoires = { "2026-12-06": { morning: [privateEntry], evening: [] } };
+  const { api, manager } = planningService(fixture);
+  const old = api.get("one");
+  assert.deepEqual(old.repertoires, {});
+  for (const field of ["availabilityBySession", "occupations", "sharedSongs", "songLinks"]) delete old[field];
+  const saved = api.post({ action: "save", ...manager, expectedVersion: old.version, schedule: old });
+  assert.deepEqual(saved.repertoires["2026-12-06"].morning, [privateEntry]);
+  assert.deepEqual(api.post({ action: "adminGetPlanning", ...manager }).repertoires["2026-12-06"].morning, [privateEntry]);
 });

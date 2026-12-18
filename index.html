@@ -58,22 +58,24 @@
 
     <section id="repertoire-view" class="page" hidden>
       <button id="repertoire-back-schedule" class="text-button" type="button" hidden>← Voltar para escalas</button>
-      <div class="section-title page-heading"><div><p class="eyebrow">PLANEJAMENTO DO DOMINGO</p><h1>Repertório</h1><p class="page-description">Organize as músicas e prepare cada turno.</p></div></div>
+      <div class="section-title page-heading"><div><p class="eyebrow">PLANEJAMENTO DO CULTO</p><h1>Repertório</h1><p class="page-description">Organize as músicas e prepare cada turno.</p></div></div>
       <p id="personal-status" class="notice" role="status"></p>
       <div class="repertoire-layout">
         <div class="repertoire-main">
           <section class="card repertoire-planning" aria-labelledby="repertoire-planning-title">
             <div class="card-heading"><div><p class="eyebrow">PLANEJAMENTO</p><h2 id="repertoire-planning-title">Escolha o culto</h2></div></div>
             <div class="repertoire-controls">
-              <label>Domingo <input id="repertoire-date" type="date"></label>
+              <label>Data <input id="repertoire-date" type="date"></label>
               <div><span class="field-label">Turno</span><div id="repertoire-sessions" class="session-switch" role="group" aria-label="Turno do repertório">
                 <button type="button" class="subtle active" data-session="morning" aria-pressed="true">☀ <span>Manhã</span></button><button type="button" class="subtle" data-session="evening" aria-pressed="false">☾ <span>Noite</span></button>
               </div></div>
             </div>
-            <p class="hint">Selecione um domingo e o turno para organizar as músicas.</p>
+            <p class="hint">Escolha a data e o turno. O repertório pessoal é organizado por domingo.</p>
           </section>
           <section class="card repertoire-list-card" aria-labelledby="repertoire-list-title">
             <div class="card-heading"><div><p class="eyebrow">ORDEM DO CULTO</p><h2 id="repertoire-list-title">Músicas do turno</h2></div><span id="setlist-count" class="list-count" aria-live="polite"></span></div>
+            <div id="shared-program" hidden><h3>Músicas da escala</h3><p id="shared-occupation" class="hint"></p><div id="shared-program-list"></div><button id="present-shared-program" class="subtle" type="button" hidden>⛶ Apresentar músicas da escala</button></div>
+            <h3>Meu repertório pessoal</h3>
             <button id="repertoire-go-catalog" class="text-button repertoire-add-link" type="button">＋ Adicionar pelo catálogo</button>
             <div id="setlist-list"></div>
             <button id="present-setlist" class="primary" type="button">⛶ Apresentar repertório</button>
@@ -87,11 +89,11 @@
     <section id="schedule-view" class="page" hidden>
       <div class="section-title page-heading"><div><p class="eyebrow">SERVINDO JUNTOS</p><h1>Escalas</h1><p class="page-description">Planeje as datas e acompanhe sua equipe.</p></div><button id="refresh-schedule" class="subtle" type="button">↻ Atualizar</button></div>
       <p id="schedule-status" class="notice" role="status"></p>
-      <div class="schedule-head"><label>Mês <input id="schedule-month" type="month"></label><button id="copy-schedule" class="subtle" type="button">Copiar escala</button></div>
+      <div class="schedule-head"><label>Mês <input id="schedule-month" type="month"></label><button id="copy-schedule" class="subtle admin-only" type="button">Copiar mensagem para WhatsApp</button></div>
       <div id="schedule-admin" class="card admin-only">
         <div class="card-heading"><div><p class="eyebrow">ORGANIZAÇÃO DO MÊS</p><h2>Planejamento da escala</h2></div></div>
         <div class="form-grid"><label>Votação abre<input id="period-start" type="date"></label><label>Votação fecha<input id="period-end" type="date"></label></div>
-        <div class="button-row"><button id="save-period" class="subtle" type="button">Salvar período</button><button id="generate-schedule" class="subtle" type="button">Gerar sugestão</button><button id="lock-schedule" class="subtle" type="button">Fixar / reabrir</button></div>
+        <div class="button-row"><button id="save-period" class="subtle" type="button">Salvar período</button><button id="close-voting" class="subtle" type="button">Encerrar votação</button><button id="generate-schedule" class="subtle" type="button">Gerar sugestão</button><button id="lock-schedule" class="subtle" type="button">Publicar escala</button></div>
         <div class="inline-form special-date-form"><label>Data especial<input id="special-date" type="date"></label><label>Descrição<input id="special-date-description" type="text" maxlength="250" placeholder="Ex.: culto especial"></label><button id="add-date" class="primary" type="button">＋ Adicionar data</button></div>
         <p class="field-help">Escolha uma data do mês selecionado. Depois de salvar, ela aparece na lista abaixo para receber disponibilidade e equipe.</p>
       </div>
@@ -145,7 +147,7 @@
       <label id="profile-create-new-label" hidden><input id="profile-create-new" type="checkbox"> Criar outro cadastro neste aparelho, sem alterar o cadastro atual</label>
       <p class="hint">Novos cadastros são membros. O líder pode nomear sublíderes na gestão da equipe.</p>
       <fieldset><legend>Instrumentos <span class="hint">(escolha quantos precisar)</span></legend>
-        <div class="choices"><label><input type="checkbox" name="instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="instrument" value="Violão"> Violão</label><label><input type="checkbox" name="instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="instrument" value="Bateria"> Bateria</label></div>
+        <div class="choices"><label><input type="checkbox" name="instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="instrument" value="Violão"> Violão</label><label><input type="checkbox" name="instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="instrument" value="Guitarra base"> Guitarra base</label><label><input type="checkbox" name="instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="instrument" value="Bateria"> Bateria</label><label><input type="checkbox" name="instrument" value="Flauta"> Flauta</label></div>
         <div id="instrument-priority"></div>
       </fieldset>
       <fieldset><legend>Vocal <span class="hint">(escolha quantos precisar)</span></legend>
@@ -163,7 +165,7 @@
       <div class="dialog-heading"><div><p class="eyebrow">ADMINISTRAÇÃO DA EQUIPE</p><h2 id="admin-user-title">Editar cadastro</h2></div><button class="icon-button" type="button" data-close="admin-user-dialog" aria-label="Fechar">✕</button></div>
       <label>Nome de acesso<input id="admin-user-name" required maxlength="80" placeholder="Ana.Silva"></label>
       <label>Perfil<select id="admin-user-role"><option value="member">Membro</option><option value="subleader">Sublíder</option><option id="admin-role-leader" value="admin">Líder</option></select></label>
-      <fieldset><legend>Instrumentos</legend><div class="choices"><label><input type="checkbox" name="admin-instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="admin-instrument" value="Violão"> Violão</label><label><input type="checkbox" name="admin-instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="admin-instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="admin-instrument" value="Bateria"> Bateria</label></div></fieldset>
+      <fieldset><legend>Instrumentos</legend><div class="choices"><label><input type="checkbox" name="admin-instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="admin-instrument" value="Violão"> Violão</label><label><input type="checkbox" name="admin-instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="admin-instrument" value="Guitarra base"> Guitarra base</label><label><input type="checkbox" name="admin-instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="admin-instrument" value="Bateria"> Bateria</label><label><input type="checkbox" name="admin-instrument" value="Flauta"> Flauta</label></div></fieldset>
       <fieldset><legend>Vocal</legend><div class="choices"><label><input type="checkbox" name="admin-vocal" value="Melodia"> Melodia</label><label><input type="checkbox" name="admin-vocal" value="Contralto"> Contralto</label><label><input type="checkbox" name="admin-vocal" value="Tenor"> Tenor</label></div></fieldset>
       <p id="admin-user-error" class="error" role="alert"></p>
       <div class="button-row"><button class="subtle" type="button" data-close="admin-user-dialog">Cancelar</button><button class="primary" type="submit">Salvar alterações</button></div>

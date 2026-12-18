@@ -29,6 +29,7 @@ test("repertório apresenta contagem, ordem e ajustes do turno selecionado", () 
     element: node,
     button: (text, className) => node("button", className, text),
     repertoireSession: "morning",
+    renderSharedProgram() {},
     repertoireEntries: () => entries,
     renderRepertoireChoices() {},
     songs: [{ id: "one", title: "Canção", artist: "Artista", key: "C" }],
@@ -41,7 +42,7 @@ test("repertório apresenta contagem, ordem e ajustes do turno selecionado", () 
   vm.createContext(context);
   vm.runInContext(render[0], context);
   context.renderSetlist();
-  assert.equal(nodes["#setlist-count"].textContent, "2 músicas");
+  assert.equal(nodes["#setlist-count"].textContent, "2 músicas pessoais");
   const [first, second] = nodes["#setlist-list"].children;
   assert.equal(first.children[0].textContent, "01");
   assert.equal(first.children[1].children[0].textContent, "Canção");
@@ -49,7 +50,7 @@ test("repertório apresenta contagem, ordem e ajustes do turno selecionado", () 
   assert.match(second.children[1].textContent, /Música indisponível/);
   entries = [];
   context.renderSetlist();
-  assert.equal(nodes["#setlist-count"].textContent, "0 músicas");
+  assert.equal(nodes["#setlist-count"].textContent, "0 músicas pessoais");
   assert.equal(nodes["#setlist-list"].children[0].className, "setlist-empty");
 });
 
@@ -78,4 +79,42 @@ test("retorno para escalas só aparece quando o repertório veio de uma data da 
   assert.equal(context.repertoireReturnToSchedule, false);
   context.showPage("repertoire");
   assert.equal(nodes["#repertoire-back-schedule"].hidden, true);
+});
+
+test("repertório compartilhado oculta rascunho dos membros e mostra sua função após publicar", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  const render = source.match(/function renderSharedProgram\(date, session\) \{[\s\S]*?\n\}/);
+  assert.ok(render);
+  const node = (tag, className = "", textContent = "") => ({
+    tag, className, textContent, children: [],
+    append(...children) { this.children.push(...children); },
+    replaceChildren() { this.children = []; }
+  });
+  const nodes = { "#shared-program": node("div"), "#shared-program-list": node("div"), "#shared-occupation": node("p"),
+    "#present-shared-program": node("button") };
+  const context = {
+    $: selector => nodes[selector],
+    element: node,
+    button: (text, className) => node("button", className, text),
+    profile: { id: "ana" },
+    isManager: () => false,
+    songs: [{ id: "song", title: "Canção" }],
+    schedule: {
+      periods: { "2026-12": { locked: false } },
+      occupations: { "2026-12-20": { morning: [{ memberId: "ana", instrument: "Teclado", vocal: "Melodia" }], evening: [] } },
+      sharedSongs: { "2026-12-20": { morning: ["song"], evening: [] } }
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(render[0], context);
+  context.renderSharedProgram("2026-12-20", "morning");
+  assert.equal(nodes["#shared-program"].hidden, true);
+  assert.equal(nodes["#shared-program-list"].children.length, 0);
+  context.schedule.periods["2026-12"].locked = true;
+  context.renderSharedProgram("2026-12-20", "morning");
+  assert.equal(nodes["#shared-program"].hidden, false);
+  assert.match(nodes["#shared-occupation"].textContent, /Teclado \+ Melodia/);
+  assert.equal(nodes["#shared-program-list"].children[0].children[0].textContent, "Canção");
+  context.renderSharedProgram("2026-12-20", "evening");
+  assert.match(nodes["#shared-occupation"].textContent, /Não escalado/);
 });
