@@ -99,13 +99,14 @@
         <div id="schedule-admin" class="card admin-only">
           <div class="card-heading"><div><p class="eyebrow">ORGANIZAÇÃO DO MÊS</p><h2>Planejamento da escala</h2></div></div>
           <div class="form-grid"><label>Votação abre<input id="period-start" type="date"></label><label>Votação fecha<input id="period-end" type="date"></label></div>
-          <div class="button-row"><button id="save-period" class="subtle" type="button">Salvar período</button><button id="close-voting" class="subtle" type="button">Encerrar votação</button><button id="generate-schedule" class="subtle" type="button">Gerar sugestão</button><button id="lock-schedule" class="subtle" type="button">Publicar escala</button></div>
+          <div class="button-row"><button id="save-period" class="subtle" type="button">Salvar período</button></div>
           <div class="inline-form special-date-form"><label>Data especial<input id="special-date" type="date"></label><label>Descrição<input id="special-date-description" type="text" maxlength="250" placeholder="Ex.: culto especial"></label><label>Ensaio manhã<input id="special-time-morning" type="time"></label><label>Ensaio noite<input id="special-time-evening" type="time"></label><button id="add-date" class="primary" type="button">＋ Adicionar data</button></div>
           <p class="field-help">Informe o horário de pelo menos um turno. Deixe vazio o turno que não acontecerá.</p>
         </div>
       </div>
       <div id="schedule-panel-dates">
         <div class="section-title schedule-list-heading"><div><p class="eyebrow">VISÃO DO MÊS</p><h2>Datas e disponibilidade</h2></div></div>
+        <div class="button-row admin-only"><button id="close-voting" class="subtle" type="button">Encerrar votação</button><button id="generate-schedule" class="subtle" type="button">Gerar sugestão</button><button id="lock-schedule" class="subtle" type="button">Publicar escala</button></div>
         <div id="schedule-dates" class="schedule-list"></div>
       </div>
       <div id="schedule-panel-team" hidden>
