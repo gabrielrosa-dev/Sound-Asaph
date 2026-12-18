@@ -462,6 +462,20 @@ test("votação só altera datas válidas durante o período aberto", () => {
   assert.match(api.post({ action: "availability", memberId: "one", date: "2026-12-03", available: false }).error, /fechado/);
 });
 
+test("prorrogar prazo vencido permite votar sem apagar votos anteriores", () => {
+  const api = service();
+  const initial = api.post({ action: "register", member: { id: "one", name: "Pessoa.Um", instruments: ["Teclado"], vocals: [] } });
+  initial.periods["2026-12"] = { start: "2026-11-25", end: "2026-11-30", locked: false, votingClosed: false };
+  initial.availabilityBySession.one = { morning: ["2026-12-06"], evening: [] };
+  const expired = api.post({ action: "save", password: "test-secret", expectedVersion: initial.version, schedule: initial });
+  assert.match(api.post({ action: "availabilitySession", memberId: "one", date: "2026-12-13", session: "morning", available: true }).error, /fechado/);
+  expired.periods["2026-12"].end = "2026-12-05";
+  const extended = api.post({ action: "save", password: "test-secret", expectedVersion: expired.version, schedule: expired });
+  const voted = api.post({ action: "availabilitySession", memberId: "one", date: "2026-12-13", session: "morning", available: true });
+  assert.deepEqual(voted.availabilityBySession.one.morning, ["2026-12-06", "2026-12-13"]);
+  assert.equal(extended.periods["2026-12"].end, "2026-12-05");
+});
+
 function planningService(schedule) {
   const rows = [
     ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)", "ID do perfil", "Repertórios (JSON)", "Ativo"],

@@ -67,6 +67,7 @@ let adminUsersLoading = null;
 let showInactiveUsers = false;
 let adminUsersMessage = "Os cadastros serão carregados automaticamente.";
 let adminUserBeingEdited = null;
+let reopenVotingMonth = "";
 let pendingScheduleSuggestion = null;
 const expandedScheduleDates = new Set();
 const openScheduleEditors = new Set();
@@ -1345,6 +1346,15 @@ function periodOpen(month) {
   const period = schedule.periods[month];
   return !!period && !period.locked && !period.votingClosed && period.start <= today() && today() <= period.end;
 }
+function votingClosedMessage(period) {
+  if (period && !period.locked && period.end < today()) {
+    return `Prazo de votação encerrado em ${period.end.split("-").reverse().join("/")}.`;
+  }
+  if (period && !period.locked && !period.votingClosed && period.start > today()) {
+    return `Votação abre em ${period.start.split("-").reverse().join("/")}.`;
+  }
+  return "Votação fechada";
+}
 function scheduleStatus(message, type = "info") {
   const status = $("#schedule-status");
   status.textContent = message;
@@ -1759,6 +1769,7 @@ function renderSchedule() {
   $("#period-end").value = period?.end || "";
   $("#close-voting").textContent = period?.votingClosed ? "Reabrir votação" : "Encerrar votação";
   $("#close-voting").disabled = !!period?.locked;
+  $("#reopen-expired-voting").hidden = !period || period.locked || period.votingClosed || period.end >= today();
   $("#lock-schedule").textContent = period?.locked ? "Reabrir planejamento" : "Publicar escala";
   const members = new Map(schedule.members.map(member => [member.id, member]));
   const list = $("#schedule-dates");
@@ -1890,7 +1901,7 @@ function renderSchedule() {
       votes.append(availability);
     }
     row.append(votes);
-    if (!votingOpen) row.append(element("p", "hint", "Votação fechada"));
+    if (!votingOpen) row.append(element("p", "hint", votingClosedMessage(period)));
     if (!canView) row.append(element("p", "hint", "Ocupações e músicas aparecem após a publicação da escala."));
     row.addEventListener("click", event => {
       if (!event.target.closest("button, input, select, label, a, .schedule-day-details, .special-time-editor")) toggle.click();
@@ -2081,15 +2092,58 @@ $("#save-period").addEventListener("click", async () => {
   await runScheduleAction($("#save-period"), "Salvando período…", "Período de votação salvo.",
     () => saveAdmin(next => { next.periods[month] = { start, end, locked: false, votingClosed: next.periods[month]?.votingClosed || false }; }));
 });
+function openVotingDeadlineDialog(month) {
+  reopenVotingMonth = month;
+  $("#reopen-voting-end").min = today();
+  $("#reopen-voting-end").value = "";
+  $("#reopen-voting-error").textContent = "";
+  $("#reopen-voting-dialog").showModal();
+}
+$("#reopen-expired-voting").addEventListener("click", () => {
+  const month = $("#schedule-month").value;
+  const period = schedule.periods[month];
+  if (!period || period.locked || period.votingClosed || period.end >= today()) {
+    notify("Atualize a escala antes de reabrir a votação.", "warning");
+    return;
+  }
+  openVotingDeadlineDialog(month);
+});
 $("#close-voting").addEventListener("click", async event => {
   const month = $("#schedule-month").value;
   const period = schedule.periods[month];
   if (!period) { notify("Defina o período antes de encerrar a votação.", "warning"); return; }
   if (period.locked) { notify("Reabra o planejamento antes de alterar a votação.", "warning"); return; }
+  if (period.votingClosed && period.end < today()) {
+    openVotingDeadlineDialog(month);
+    return;
+  }
   const closed = !period.votingClosed;
-  await runScheduleAction(event.currentTarget, "Atualizando votação…", closed ? "Votação encerrada." : "Votação reaberta.",
+  const message = closed ? "Votação encerrada." : period.start > today()
+    ? `Reabertura agendada para ${period.start.split("-").reverse().join("/")}.` : "Votação reaberta.";
+  await runScheduleAction(event.currentTarget, "Atualizando votação…", message,
     () => saveAdmin(next => { next.periods[month].votingClosed = closed; }),
     () => schedule.periods[month]?.votingClosed ? "Reabrir votação" : "Encerrar votação");
+});
+$("#reopen-voting-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const end = $("#reopen-voting-end").value;
+  const month = reopenVotingMonth;
+  const period = schedule.periods[month];
+  if (!period || period.locked || month !== $("#schedule-month").value) {
+    $("#reopen-voting-error").textContent = "A escala mudou. Feche esta janela, atualize e tente novamente.";
+    return;
+  }
+  if (!end || end < today() || end < period.start) {
+    $("#reopen-voting-error").textContent = "Escolha uma data de encerramento a partir de hoje.";
+    return;
+  }
+  const saved = await runScheduleAction(event.submitter || $("#reopen-voting-form button[type=submit]"),
+    "Reabrindo votação…", "Votação reaberta.", () => saveAdmin(next => {
+      next.periods[month].end = end;
+      next.periods[month].votingClosed = false;
+    }));
+  if (saved) $("#reopen-voting-dialog").close();
+  else $("#reopen-voting-error").textContent = "Não foi possível reabrir a votação. Confira a mensagem exibida e tente novamente.";
 });
 $("#lock-schedule").addEventListener("click", async () => {
   const month = $("#schedule-month").value;

@@ -106,7 +106,7 @@
       </div>
       <div id="schedule-panel-dates">
         <div class="section-title schedule-list-heading"><div><p class="eyebrow">VISÃO DO MÊS</p><h2>Datas e disponibilidade</h2></div></div>
-        <div class="button-row admin-only"><button id="close-voting" class="subtle" type="button">Encerrar votação</button><button id="generate-schedule" class="subtle" type="button">Gerar sugestão</button><button id="lock-schedule" class="subtle" type="button">Publicar escala</button></div>
+        <div class="button-row admin-only"><button id="close-voting" class="subtle" type="button">Encerrar votação</button><button id="reopen-expired-voting" class="subtle" type="button" hidden>Reabrir votação</button><button id="generate-schedule" class="subtle" type="button">Gerar sugestão</button><button id="lock-schedule" class="subtle" type="button">Publicar escala</button></div>
         <div id="schedule-dates" class="schedule-list"></div>
       </div>
       <div id="schedule-panel-team" hidden>
@@ -130,6 +130,19 @@
     <button id="nav-schedule" type="button"><span>▦</span>Escalas</button>
   </nav>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+
+  <dialog id="reopen-voting-dialog">
+    <form id="reopen-voting-form" class="dialog-body">
+      <div class="dialog-heading">
+        <div><p class="eyebrow">VOTAÇÃO</p><h2>Reabrir votação</h2></div>
+        <button class="icon-button" type="button" data-close="reopen-voting-dialog" aria-label="Fechar">✕</button>
+      </div>
+      <p class="hint">O prazo anterior terminou. Escolha uma nova data de encerramento; os votos existentes serão mantidos.</p>
+      <label>Novo encerramento<input id="reopen-voting-end" type="date" required></label>
+      <p id="reopen-voting-error" class="error" role="alert"></p>
+      <div class="button-row"><button class="subtle" type="button" data-close="reopen-voting-dialog">Cancelar</button><button class="primary" type="submit">Reabrir votação</button></div>
+    </form>
+  </dialog>
 
   <dialog id="schedule-suggestion-dialog">
     <div class="dialog-body">

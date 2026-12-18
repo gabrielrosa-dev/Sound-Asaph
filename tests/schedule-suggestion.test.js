@@ -213,7 +213,7 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   }
   const nodes = {
     "#schedule-month": { value: "2026-12" },
-    "#period-start": {}, "#period-end": {}, "#lock-schedule": {}, "#close-voting": {},
+    "#period-start": {}, "#period-end": {}, "#lock-schedule": {}, "#close-voting": {}, "#reopen-expired-voting": {},
     "#schedule-dates": element("div")
   };
   const context = {
@@ -248,7 +248,7 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
     Option: function (text, value) { this.textContent = text; this.value = value; }
   };
   vm.createContext(context);
-  vm.runInContext(functionSource("renderSchedule"), context);
+  vm.runInContext(["votingClosedMessage", "renderSchedule"].map(functionSource).join("\n"), context);
   context.renderSchedule();
 
   const list = nodes["#schedule-dates"];
@@ -301,6 +301,63 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   context.today = () => "2026-12-25";
   context.renderSchedule();
   assert.match(list.children[0].textContent, /Não há datas/);
+  context.schedule.periods["2026-12"] = { start: "2026-12-01", end: "2026-12-24", locked: false, votingClosed: false };
+  context.renderSchedule();
+  assert.equal(nodes["#reopen-expired-voting"].hidden, false);
+  context.schedule.periods["2026-12"].votingClosed = true;
+  context.renderSchedule();
+  assert.equal(nodes["#reopen-expired-voting"].hidden, true);
+});
+
+test("reabertura de prazo vencido solicita nova data e preserva votos", async () => {
+  const closeListener = source.match(/\$\("#close-voting"\)\.addEventListener\("click", async event => \{[\s\S]*?\n\}\);/);
+  const expiredListener = source.match(/\$\("#reopen-expired-voting"\)\.addEventListener\("click", \(\) => \{[\s\S]*?\n\}\);/);
+  const formListener = source.match(/\$\("#reopen-voting-form"\)\.addEventListener\("submit", async event => \{[\s\S]*?\n\}\);/);
+  assert.ok(closeListener && expiredListener && formListener);
+  const nodes = {
+    "#schedule-month": { value: "2026-12" },
+    "#close-voting": { addEventListener: (type, handler) => { nodes.click = handler; } },
+    "#reopen-expired-voting": { addEventListener: (type, handler) => { nodes.reopen = handler; } },
+    "#reopen-voting-form": { addEventListener: (type, handler) => { nodes.submit = handler; } },
+    "#reopen-voting-end": { value: "", min: "" },
+    "#reopen-voting-error": { textContent: "" },
+    "#reopen-voting-dialog": { showModal() { this.open = true; }, close() { this.open = false; } }
+  };
+  const context = {
+    $: selector => nodes[selector], today: () => "2026-12-18", reopenVotingMonth: "",
+    schedule: { periods: { "2026-12": { start: "2026-12-14", end: "2026-12-16", votingClosed: false, locked: false } },
+      availabilityBySession: { pessoa: { morning: ["2026-12-20"], evening: [] } } },
+    saveAdmin: async mutate => { mutate(context.schedule); return true; },
+    runScheduleAction: async (button, pending, message, action) => action(),
+    notify() {}
+  };
+  vm.createContext(context);
+  vm.runInContext([functionSource("votingClosedMessage"), functionSource("openVotingDeadlineDialog"), closeListener[0], expiredListener[0], formListener[0]].join("\n"), context);
+  const period = context.schedule.periods["2026-12"];
+  assert.match(context.votingClosedMessage(period), /16\/12\/2026/);
+  nodes.reopen();
+  assert.equal(nodes["#reopen-voting-dialog"].open, true);
+  assert.equal(nodes["#reopen-voting-end"].min, "2026-12-18");
+  assert.equal(period.end, "2026-12-16");
+  nodes["#reopen-voting-end"].value = "2026-12-17";
+  await nodes.submit({ preventDefault() {}, submitter: {} });
+  assert.match(nodes["#reopen-voting-error"].textContent, /a partir de hoje/);
+  assert.equal(period.end, "2026-12-16");
+  nodes["#reopen-voting-end"].value = "2026-12-22";
+  await nodes.submit({ preventDefault() {}, submitter: {} });
+  assert.equal(period.end, "2026-12-22");
+  assert.equal(period.votingClosed, false);
+  assert.equal(nodes["#reopen-voting-dialog"].open, false);
+  assert.deepEqual(context.schedule.availabilityBySession.pessoa.morning, ["2026-12-20"]);
+  period.votingClosed = true;
+  await nodes.click({ currentTarget: {} });
+  assert.equal(period.votingClosed, false);
+  assert.equal(period.end, "2026-12-22");
+  period.end = "2026-12-16";
+  await nodes.click({ currentTarget: {} });
+  assert.equal(period.votingClosed, true);
+  await nodes.click({ currentTarget: {} });
+  assert.equal(nodes["#reopen-voting-dialog"].open, true);
 });
 
 test("abas de escala mostram uma seção e respeitam o perfil", () => {
