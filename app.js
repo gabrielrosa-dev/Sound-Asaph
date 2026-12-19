@@ -60,6 +60,10 @@ const driveAudioIds = new Map();
 let scheduleBusy = false;
 let scheduleReadId = 0;
 let schedulePlanningActor = "";
+let votingScheduleActor = "";
+let activeVotingPrompt = null;
+let votingPromptUpgradeNotified = false;
+const deferredVotingPrompts = new Set();
 let scheduleTab = "dates";
 let leaderUnlocked = !!(profile && profile.role !== "member" && readStored(leaderTokenKey(profile.id), ""));
 let adminUsers = [];
@@ -1141,6 +1145,9 @@ function personalKey(name, source = apiUrl || "local") {
 function validPersonal(value, name) {
   if (!value || value.name !== personalName(name) || !Number.isSafeInteger(value.version) || value.version < 0 ||
       !value.repertoires || typeof value.repertoires !== "object" || Array.isArray(value.repertoires) ||
+      (value.votingPromptMonths !== undefined && (!Array.isArray(value.votingPromptMonths) ||
+        value.votingPromptMonths.length > 1000 || new Set(value.votingPromptMonths).size !== value.votingPromptMonths.length ||
+        value.votingPromptMonths.some(month => typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)))) ||
       (value.profile !== null && (!validProfile(value.profile) || personalName(value.profile.name) !== personalName(name)))) return false;
   return Object.entries(value.repertoires).every(([date, day]) =>
     validDate(date) && day && typeof day === "object" && ["morning", "evening"].every(session => {
@@ -1254,6 +1261,7 @@ async function loadPersonal() {
     personalAvailable = true;
     personalStatus("Repertório pessoal somente neste aparelho. Configure o Apps Script para sincronizar. O nome não tem senha.");
     if (!$("#repertoire-view").hidden) renderSetlist();
+    maybeShowVotingPrompt();
     return true;
   }
   if (personalBusy) return false;
@@ -1276,6 +1284,7 @@ async function loadPersonal() {
       loadAdminUsers().catch(error => console.error("Falha ao carregar cadastros da equipe.", error));
     }
     if (!$("#repertoire-view").hidden) renderSetlist();
+    maybeShowVotingPrompt();
     return true;
   } catch (error) {
     if (readId !== personalReadId || !validProfile(profile) || personalName(profile.name) !== name) return false;
@@ -1305,22 +1314,32 @@ async function updatePersonal(action, data) {
         throw new Error(updated.error);
       }
       if (!validPersonal(updated, name)) throw new Error("Resposta inválida do serviço de repertórios.");
+      if (action === "personalVotingPrompt" && !updated.votingPromptMonths?.includes(data.month)) {
+        throw new Error("O serviço não confirmou o aviso. Atualize e reimplante o Apps Script.");
+      }
     } else {
       updated = structuredClone(personal);
-      const day = updated.repertoires[data.date] || { morning: [], evening: [] };
-      const entries = day[data.session];
-      if (action === "personalSet") {
-        const index = entries.findIndex(item => item.id === data.entry.id);
-        if (index < 0) entries.push(data.entry); else entries[index] = data.entry;
-      } else if (action === "personalRemove") {
-        if (!entries.some(item => item.id === data.id)) throw new Error("Música não encontrada no repertório.");
-        day[data.session] = entries.filter(item => item.id !== data.id);
-      } else if (action === "personalImportShared") {
-        const shared = data.entries;
-        if (!shared.length) throw new Error("Não há músicas anteriores para copiar neste turno.");
-        shared.forEach(entry => { if (!entries.some(item => item.id === entry.id)) entries.push(entry); });
-      } else throw new Error("Ação inválida.");
-      updated.repertoires[data.date] = day;
+      if (action === "personalVotingPrompt") {
+        if (profile.id !== data.memberId || !periodOpen(data.month)) throw new Error("A votação deste mês não está aberta.");
+        const months = updated.votingPromptMonths || [];
+        if (!months.includes(data.month)) months.push(data.month);
+        updated.votingPromptMonths = months;
+      } else {
+        const day = updated.repertoires[data.date] || { morning: [], evening: [] };
+        const entries = day[data.session];
+        if (action === "personalSet") {
+          const index = entries.findIndex(item => item.id === data.entry.id);
+          if (index < 0) entries.push(data.entry); else entries[index] = data.entry;
+        } else if (action === "personalRemove") {
+          if (!entries.some(item => item.id === data.id)) throw new Error("Música não encontrada no repertório.");
+          day[data.session] = entries.filter(item => item.id !== data.id);
+        } else if (action === "personalImportShared") {
+          const shared = data.entries;
+          if (!shared.length) throw new Error("Não há músicas anteriores para copiar neste turno.");
+          shared.forEach(entry => { if (!entries.some(item => item.id === entry.id)) entries.push(entry); });
+        } else throw new Error("Ação inválida.");
+        updated.repertoires[data.date] = day;
+      }
       updated.version++;
       if (!validPersonal(updated, name)) throw new Error("Repertório inválido ou limite de músicas atingido.");
     }
@@ -1335,8 +1354,9 @@ async function updatePersonal(action, data) {
     if (validProfile(profile) && personalName(profile.name) === name) personal = updated;
     return true;
   } catch (error) {
-    console.error("Não foi possível salvar repertório pessoal.", error);
-    notify(`Não foi possível salvar o repertório: ${error.message}`);
+    const label = action === "personalVotingPrompt" ? "aviso de votação" : "repertório";
+    console.error(`Não foi possível salvar ${label}.`, error);
+    notify(`Não foi possível salvar ${label}: ${error.message}`, "error");
     return false;
   } finally { personalBusy = false; }
 }
@@ -1415,6 +1435,64 @@ function periodOpen(month) {
   const period = schedule.periods[month];
   return !!period && !period.locked && !period.votingClosed && period.start <= today() && today() <= period.end;
 }
+function maybeShowVotingPrompt() {
+  if (!validProfile(profile) || !personalAvailable || votingScheduleActor !== profile.id || document.querySelector("dialog[open]")) return;
+  const months = personal.votingPromptMonths;
+  const month = Object.keys(schedule.periods).sort().find(item => periodOpen(item) &&
+    !(months || []).includes(item) && !deferredVotingPrompts.has(`${profile.id}:${item}`));
+  if (!month) return;
+  if (apiUrl && !Array.isArray(months)) {
+    if (!votingPromptUpgradeNotified) {
+      votingPromptUpgradeNotified = true;
+      notify("Atualize e reimplante o Apps Script para ativar os avisos de votação.", "warning");
+    }
+    return;
+  }
+  activeVotingPrompt = { month, memberId: profile.id };
+  const [year, part] = month.split("-").map(Number);
+  const label = new Date(year, part - 1, 1, 12).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  $("#voting-prompt-message").textContent = `A votação de ${label} está aberta. Você participará da escala neste mês?`;
+  $("#voting-prompt-error").textContent = "";
+  $("#voting-prompt-later").hidden = true;
+  $("#voting-prompt-dialog").showModal();
+}
+async function answerVotingPrompt(participate) {
+  const prompt = activeVotingPrompt;
+  if (!prompt || personalBusy) return;
+  const buttons = [$("#voting-prompt-yes"), $("#voting-prompt-no"), $("#voting-prompt-later")];
+  buttons.forEach(control => { control.disabled = true; });
+  try {
+    const saved = await updatePersonal("personalVotingPrompt", prompt);
+    if (!saved) {
+      $("#voting-prompt-error").textContent = "Não foi possível salvar sua resposta. Verifique a conexão e tente novamente.";
+      $("#voting-prompt-later").hidden = false;
+      return;
+    }
+    $("#voting-prompt-dialog").close();
+    activeVotingPrompt = null;
+    if (profile?.id !== prompt.memberId) { notify("O perfil mudou. Atualize a escala antes de votar.", "warning"); return; }
+    if (participate) {
+      $("#schedule-month").value = prompt.month;
+      setScheduleTab("dates");
+      showPage("schedule");
+      renderSchedule();
+      await registerMember();
+    }
+  } finally { buttons.forEach(control => { control.disabled = false; }); }
+}
+$("#voting-prompt-yes").addEventListener("click", () => answerVotingPrompt(true));
+$("#voting-prompt-no").addEventListener("click", () => answerVotingPrompt(false));
+$("#voting-prompt-dialog").addEventListener("cancel", event => event.preventDefault());
+$("#voting-prompt-later").addEventListener("click", () => {
+  if (activeVotingPrompt) deferredVotingPrompts.add(`${activeVotingPrompt.memberId}:${activeVotingPrompt.month}`);
+  activeVotingPrompt = null;
+  $("#voting-prompt-dialog").close();
+});
+document.addEventListener("close", event => {
+  if (event.target instanceof HTMLDialogElement && event.target.id !== "voting-prompt-dialog") {
+    maybeShowVotingPrompt();
+  }
+}, true);
 function votingClosedMessage(period) {
   if (period && !period.locked && period.end < today()) {
     return `Prazo de votação encerrado em ${period.end.split("-").reverse().join("/")}.`;
@@ -1459,12 +1537,15 @@ function cacheSchedule(value) {
 async function loadSchedule() {
   if (!apiUrl) {
     scheduleStatus("Modo local: esta escala existe apenas neste aparelho. Configure o Apps Script para compartilhar.", "warning");
+    votingScheduleActor = profile?.id || "";
     renderSchedule();
+    maybeShowVotingPrompt();
     return true;
   }
   const readId = ++scheduleReadId;
   const actorId = profile?.id || "";
   const manager = isManager();
+  votingScheduleActor = "";
   let loaded = false;
   scheduleStatus("Carregando a escala compartilhada…", "loading");
   try {
@@ -1489,6 +1570,7 @@ async function loadSchedule() {
     if (!scheduleSupportsPlanning) throw new Error("Atualize e reimplante o Apps Script para usar os horários de ensaio.");
     cacheSchedule(normalizeSchedule(result));
     schedulePlanningActor = manager ? actorId : "";
+    votingScheduleActor = actorId;
     loaded = true;
     scheduleStatus(scheduleSupportsRepertoires ? "Escala compartilhada atualizada. Alterações exigem conexão." : "Atualize e reimplante o Apps Script antes de salvar repertórios ou perfis com vários vocais.", scheduleSupportsRepertoires ? "success" : "warning");
   } catch (error) {
@@ -1503,6 +1585,7 @@ async function loadSchedule() {
     scheduleStatus(`Sem acesso à escala compartilhada: ${error.message}. Exibindo a última cópia local; alterações não serão enviadas offline.`, "error");
   }
   renderSchedule();
+  if (loaded) maybeShowVotingPrompt();
   return loaded;
 }
 function prepareLocalPublishedRepertoires(next) {
@@ -1594,6 +1677,7 @@ async function updateSchedule(kind, data) {
     schedulePlanningActor = manager ? actorId : "";
     scheduleStatus(apiUrl ? "Escala compartilhada atualizada." : "Modo local: alterações ficam somente neste aparelho.", "success");
     renderSchedule();
+    maybeShowVotingPrompt();
     return true;
   } catch (error) {
     console.error("Não foi possível salvar escala.", error);
@@ -2479,7 +2563,7 @@ async function start() {
       notify("Não foi possível preparar o aplicativo para uso offline.");
     });
   }
-  if (apiUrl) loadSchedule().catch(error => console.error("Falha ao atualizar escala.", error));
+  if (apiUrl || validProfile(profile)) loadSchedule().catch(error => console.error("Falha ao atualizar escala.", error));
   await loadCatalog();
 }
 

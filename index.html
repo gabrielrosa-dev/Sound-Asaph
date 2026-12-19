@@ -130,6 +130,20 @@
   </nav>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
 
+  <dialog id="voting-prompt-dialog" aria-labelledby="voting-prompt-title">
+    <div class="dialog-body">
+      <div><p class="eyebrow">VOTAÇÃO ABERTA</p><h2 id="voting-prompt-title">Você participará da escala?</h2></div>
+      <p id="voting-prompt-message"></p>
+      <p class="hint">Ao escolher “Sim”, marque sua disponibilidade na escala. “Não” apenas fecha este aviso e não altera votos já registrados.</p>
+      <p id="voting-prompt-error" class="error" role="alert"></p>
+      <div class="button-row">
+        <button id="voting-prompt-no" class="subtle" type="button">Não</button>
+        <button id="voting-prompt-yes" class="primary" type="button">Sim, escolher datas</button>
+        <button id="voting-prompt-later" class="subtle" type="button" hidden>Fechar e tentar depois</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="reopen-voting-dialog">
     <form id="reopen-voting-form" class="dialog-body">
       <div class="dialog-heading">

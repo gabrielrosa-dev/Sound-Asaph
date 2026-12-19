@@ -167,3 +167,75 @@ test("trocar de perfil invalida o planejamento anterior e atualiza a escala", as
   await context.activatePersonalAccount({ profile: { ...manager, instruments: ["Violão"] }, version: 2, repertoires: {} });
   assert.deepEqual(calls, ["profile", "status", "repertoire", "register", "users"]);
 });
+
+test("aviso aparece somente para votação aberta e não respondida pela conta atual", () => {
+  const nodes = {
+    "#voting-prompt-message": {}, "#voting-prompt-error": {}, "#voting-prompt-later": {},
+    "#voting-prompt-dialog": { showModal() { this.opened = true; } }
+  };
+  const context = {
+    profile: { id: "ana" }, personalAvailable: true, votingScheduleActor: "ana",
+    personal: { votingPromptMonths: ["2026-12"] }, apiUrl: "https://example.test/exec",
+    schedule: { periods: { "2026-12": {}, "2027-01": {}, "2027-02": {} } },
+    deferredVotingPrompts: new Set(), activeVotingPrompt: null, votingPromptUpgradeNotified: false,
+    document: { querySelector: () => null }, validProfile: value => !!value,
+    periodOpen: month => month !== "2027-02", $: selector => nodes[selector],
+    notify(message) { context.message = message; }
+  };
+  vm.createContext(context);
+  vm.runInContext(extract("maybeShowVotingPrompt"), context);
+  context.maybeShowVotingPrompt();
+  assert.equal(context.activeVotingPrompt.month, "2027-01");
+  assert.equal(context.activeVotingPrompt.memberId, "ana");
+  assert.equal(nodes["#voting-prompt-dialog"].opened, true);
+  assert.match(nodes["#voting-prompt-message"].textContent, /janeiro de 2027/);
+  nodes["#voting-prompt-dialog"].opened = false;
+  context.personal.votingPromptMonths.push("2027-01");
+  context.maybeShowVotingPrompt();
+  assert.equal(nodes["#voting-prompt-dialog"].opened, false);
+  context.personal.votingPromptMonths = undefined;
+  context.maybeShowVotingPrompt();
+  assert.match(context.message, /reimplante o Apps Script/);
+  assert.equal(nodes["#voting-prompt-dialog"].opened, false);
+  context.votingScheduleActor = "outra";
+  context.message = "";
+  context.maybeShowVotingPrompt();
+  assert.equal(context.message, "");
+});
+
+test("respostas do aviso abrem a escala somente após confirmação e preservam erro", async () => {
+  const nodes = {
+    "#voting-prompt-yes": {}, "#voting-prompt-no": {}, "#voting-prompt-later": {},
+    "#voting-prompt-error": {}, "#schedule-month": {},
+    "#voting-prompt-dialog": { close() { this.closed = true; } }
+  };
+  const calls = [];
+  let success = true;
+  const context = {
+    activeVotingPrompt: { month: "2027-01", memberId: "ana" }, personalBusy: false, profile: { id: "ana" },
+    $: selector => nodes[selector],
+    updatePersonal: async (action, data) => { calls.push([action, data.month]); return success; },
+    setScheduleTab: tab => calls.push(["tab", tab]), showPage: page => calls.push(["page", page]),
+    renderSchedule: () => calls.push(["render"]), registerMember: async () => calls.push(["register"]),
+    notify: message => calls.push(["notify", message])
+  };
+  vm.createContext(context);
+  vm.runInContext(`async ${extract("answerVotingPrompt")}`, context);
+  await context.answerVotingPrompt(true);
+  assert.equal(nodes["#schedule-month"].value, "2027-01");
+  assert.deepEqual(calls.map(call => call[0]), ["personalVotingPrompt", "tab", "page", "render", "register"]);
+  assert.equal(nodes["#voting-prompt-dialog"].closed, true);
+  context.activeVotingPrompt = { month: "2027-02", memberId: "ana" };
+  nodes["#voting-prompt-dialog"].closed = false;
+  calls.length = 0;
+  success = false;
+  await context.answerVotingPrompt(false);
+  assert.equal(nodes["#voting-prompt-dialog"].closed, false);
+  assert.equal(nodes["#voting-prompt-later"].hidden, false);
+  assert.match(nodes["#voting-prompt-error"].textContent, /não foi possível/i);
+  assert.deepEqual(calls.map(call => call[0]), ["personalVotingPrompt"]);
+  success = true;
+  await context.answerVotingPrompt(false);
+  assert.equal(nodes["#voting-prompt-dialog"].closed, true);
+  assert.deepEqual(calls.map(call => call[0]), ["personalVotingPrompt", "personalVotingPrompt"]);
+});

@@ -8,7 +8,8 @@ var FILE_NAME = "escala.json";
 var PERSONAL_FILE_NAME = "repertorios-pessoais.json";
 var USERS_SHEET_NAME = "Usuarios";
 var USERS_SHEET_HEADERS_V1 = ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)", "ID do perfil", "Repertórios (JSON)"];
-var USERS_SHEET_HEADERS = USERS_SHEET_HEADERS_V1.concat(["Ativo"]);
+var USERS_SHEET_HEADERS_V2 = USERS_SHEET_HEADERS_V1.concat(["Ativo"]);
+var USERS_SHEET_HEADERS = USERS_SHEET_HEADERS_V2.concat(["Avisos de votação (JSON)"]);
 var INSTRUMENTS = ["Teclado", "Violão", "Guitarra", "Guitarra base", "Baixo", "Bateria", "Flauta"];
 var VOCALS = ["Melodia", "Contralto", "Tenor"];
 
@@ -16,7 +17,7 @@ function doGet(event) {
   try {
     if (event && event.parameter && event.parameter.action === "capabilities") {
       var props = PropertiesService.getScriptProperties();
-      return respond_({ fixedRoles: true, uniqueLeader: !!(props.getProperty("LEADER_ID") || props.getProperty("LEADER_NAME")), multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true });
+      return respond_({ fixedRoles: true, uniqueLeader: !!(props.getProperty("LEADER_ID") || props.getProperty("LEADER_NAME")), multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true });
     }
     if (event && event.parameter && event.parameter.action === "audioFile") {
       return respond_({ id: findAudioFile_(event.parameter.path) });
@@ -87,7 +88,7 @@ function doPost(event) {
       return respond_(createAdminUser_(body));
     }
     if (body.action === "personalRename") return respond_(renamePersonalAccount_(body));
-    if (["personalSet", "personalRemove", "personalImportShared", "personalProfile"].indexOf(body.action) >= 0) {
+    if (["personalSet", "personalRemove", "personalImportShared", "personalProfile", "personalVotingPrompt"].indexOf(body.action) >= 0) {
       return respond_(updatePersonalRepertoire_(body));
     }
     if (body.action === "adminGetPlanning") {
@@ -604,6 +605,7 @@ function readPersonalAccounts_() {
         name: personalName_(String(row[0])),
         version: Number(row[2]),
         repertoires: JSON.parse(String(row[7] || "{}")),
+        votingPromptMonths: JSON.parse(String(row[9] || "[]")),
         profile: row[6] ? {
           id: String(row[6]), name: String(row[1]), role: String(row[3]),
           instruments: JSON.parse(String(row[4] || "[]")),
@@ -612,7 +614,8 @@ function readPersonalAccounts_() {
         active: row[8] !== false
       };
       if (!Number.isSafeInteger(account.version) || account.version < 0 ||
-          !account.repertoires || typeof account.repertoires !== "object" || Array.isArray(account.repertoires)) {
+          !account.repertoires || typeof account.repertoires !== "object" || Array.isArray(account.repertoires) ||
+          !validVotingPromptMonths_(account.votingPromptMonths)) {
         throw new Error("Cadastro inválido na planilha de usuários.");
       }
       return account;
@@ -645,11 +648,17 @@ function readPersonalAccounts_() {
 function readPersonalAccount_(name) {
   var key = personalName_(name);
   var account = readPersonalAccounts_().find(function (item) { return item.name === key; });
-  if (!account) return { name: key, version: 0, repertoires: {}, profile: null };
+  if (!account) return { name: key, version: 0, repertoires: {}, profile: null, votingPromptMonths: [] };
   if (!Number.isSafeInteger(account.version) || account.version < 0) throw new Error("Versão do repertório inválida.");
   if (!account.repertoires || typeof account.repertoires !== "object" || Array.isArray(account.repertoires)) throw new Error("Repertório pessoal inválido.");
   return { name: key, version: account.version, repertoires: sanitize_({ repertoires: account.repertoires }).repertoires,
-    profile: account.profile == null ? null : cleanPersonalProfile_(account.profile, key), active: account.active !== false };
+    profile: account.profile == null ? null : cleanPersonalProfile_(account.profile, key), active: account.active !== false,
+    votingPromptMonths: account.votingPromptMonths };
+}
+function validVotingPromptMonths_(months) {
+  return Array.isArray(months) && months.length <= 1000 && months.every(function (month) {
+    return typeof month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
+  }) && new Set(months).size === months.length;
 }
 function cleanPersonalProfile_(profile, key) {
   var member = cleanMember_(profile);
@@ -659,18 +668,29 @@ function cleanPersonalProfile_(profile, key) {
 }
 function updatePersonalRepertoire_(body) {
   var key = personalName_(body.name);
-  if (body.action !== "personalProfile" && (!validDate_(body.date) ||
+  if (["personalProfile", "personalVotingPrompt"].indexOf(body.action) < 0 && (!validDate_(body.date) ||
       ["morning", "evening"].indexOf(body.session) < 0)) throw new Error("Data ou turno inválido.");
   var accounts = readPersonalAccounts_();
   var index = accounts.findIndex(function (item) { return item.name === key; });
-  var account = index < 0 ? { name: key, version: 0, repertoires: {}, profile: null, active: true } : accounts[index];
+  var account = index < 0 ? { name: key, version: 0, repertoires: {}, profile: null, active: true, votingPromptMonths: [] } : accounts[index];
   if (account.active === false) throw new Error("Cadastro desativado. Peça à liderança para reativá-lo.");
   if (!Number.isSafeInteger(account.version) || account.version < 0) throw new Error("Versão do repertório inválida.");
   if (!account.repertoires || typeof account.repertoires !== "object" || Array.isArray(account.repertoires)) throw new Error("Repertório pessoal inválido.");
   account = { name: key, version: account.version, repertoires: sanitize_({ repertoires: account.repertoires }).repertoires,
-    profile: account.profile == null ? null : cleanPersonalProfile_(account.profile, key), active: account.active !== false };
+    profile: account.profile == null ? null : cleanPersonalProfile_(account.profile, key), active: account.active !== false,
+    votingPromptMonths: account.votingPromptMonths };
   if (uniqueLeaderEnabled_() && account.profile && account.profile.role !== "member") requireManagerToken_(account, body.leaderToken);
-  if (body.action === "personalProfile") {
+  if (body.action === "personalVotingPrompt") {
+    if (!account.profile || account.profile.id !== body.memberId) throw new Error("Cadastro não encontrado para o aviso de votação.");
+    if (typeof body.month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(body.month)) throw new Error("Mês de votação inválido.");
+    var votingPeriod = readSchedule_().periods[body.month];
+    var today = Utilities.formatDate(new Date(), "America/Sao_Paulo", "yyyy-MM-dd");
+    if (!votingPeriod || votingPeriod.locked || votingPeriod.votingClosed || today < votingPeriod.start || today > votingPeriod.end) {
+      throw new Error("A votação deste mês não está aberta.");
+    }
+    if (account.votingPromptMonths.indexOf(body.month) < 0) account.votingPromptMonths.push(body.month);
+    if (!validVotingPromptMonths_(account.votingPromptMonths)) throw new Error("Limite de avisos de votação atingido.");
+  } else if (body.action === "personalProfile") {
     if (!validRegistrationName_(body.name) &&
         !(account.profile && personalName_(account.profile.name) === key &&
           personalName_(body.profile && body.profile.name) === key)) {
@@ -734,14 +754,16 @@ function usersSheet_() {
     sheet.getRange(1, 1, 1, USERS_SHEET_HEADERS.length).setValues([USERS_SHEET_HEADERS]);
   } else {
     var headers = sheet.getRange(1, 1, 1, USERS_SHEET_HEADERS.length).getValues()[0];
-    var isV1 = headers[USERS_SHEET_HEADERS.length - 1] !== "Ativo" &&
-      USERS_SHEET_HEADERS_V1.every(function (header, index) { return headers[index] === header; });
+    var isV1 = USERS_SHEET_HEADERS_V1.every(function (header, index) { return headers[index] === header; }) &&
+      !headers[8] && !headers[9];
     if (isV1) {
-      sheet.getRange(1, USERS_SHEET_HEADERS.length, 1, 1).setValues([["Ativo"]]);
+      sheet.getRange(1, 9, 1, 2).setValues([["Ativo", "Avisos de votação (JSON)"]]);
       if (sheet.getLastRow() > 1) {
-        sheet.getRange(2, USERS_SHEET_HEADERS.length, sheet.getLastRow() - 1, 1)
+        sheet.getRange(2, 9, sheet.getLastRow() - 1, 1)
           .setValues(Array.from({ length: sheet.getLastRow() - 1 }, function () { return [true]; }));
       }
+    } else if (USERS_SHEET_HEADERS_V2.every(function (header, index) { return headers[index] === header; }) && !headers[9]) {
+      sheet.getRange(1, 10, 1, 1).setValues([["Avisos de votação (JSON)"]]);
     } else if (USERS_SHEET_HEADERS.some(function (header, index) { return headers[index] !== header; })) {
       throw new Error("A primeira linha da aba Usuarios precisa conter os cabeçalhos do Sound-Asaph.");
     }
@@ -755,7 +777,7 @@ function writePersonalAccounts_(accounts, sheet) {
     return [profile ? profile.name : account.name, profile ? profile.name : account.name, account.version,
       profile ? profile.role : "", JSON.stringify(profile ? profile.instruments : []),
       JSON.stringify(profile ? profile.vocals : []), profile ? profile.id : "",
-      JSON.stringify(account.repertoires || {}), account.active !== false];
+      JSON.stringify(account.repertoires || {}), account.active !== false, JSON.stringify(account.votingPromptMonths || [])];
   });
   var previousLastRow = sheet.getLastRow();
   if (rows.length) sheet.getRange(2, 1, rows.length, USERS_SHEET_HEADERS.length).setValues(rows);

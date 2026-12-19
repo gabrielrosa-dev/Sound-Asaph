@@ -85,7 +85,7 @@ function service(initialFiles = {}, initialSheetRows = []) {
 
 test("Apps Script declara suporte a papéis fixos", () => {
   const api = service();
-  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true });
+  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true });
 });
 
 test("migração preserva cargos existentes e líderes autenticados podem nomear outros líderes", () => {
@@ -313,6 +313,33 @@ test("aba de cadastros antiga ganha coluna Ativo sem desativar usuários existen
   assert.equal(api.getPersonal("Ana.Silva").active, true);
   assert.equal(api.getUsersSheet()[0][8], "Ativo");
   assert.equal(api.getUsersSheet()[1][8], true);
+  assert.equal(api.getUsersSheet()[0][9], "Avisos de votação (JSON)");
+});
+
+test("aviso de votação é sincronizado por conta e preservado nas edições posteriores", () => {
+  const headers = ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)", "ID do perfil", "Repertórios (JSON)", "Ativo"];
+  const rows = [headers, ["Ana.Silva", "Ana.Silva", 3, "member", '["Violão"]', "[]", "ana", "{}", true],
+    ["Bia.Silva", "Bia.Silva", 2, "member", '["Teclado"]', "[]", "bia", "{}", true]];
+  const schedule = { periods: { "2026-12": { start: "2026-11-25", end: "2026-12-05", locked: false, votingClosed: false },
+    "2027-01": { start: "2026-12-02", end: "2026-12-05", locked: false, votingClosed: false } } };
+  const api = service({ "escala.json": JSON.stringify(schedule) }, rows);
+  assert.deepEqual(api.getPersonal("Ana.Silva").votingPromptMonths, []);
+  assert.equal(api.getUsersSheet()[0][9], "Avisos de votação (JSON)");
+  assert.match(api.post({ action: "personalVotingPrompt", name: "Ana.Silva", memberId: "bia", month: "2026-12" }).error, /Cadastro/);
+  assert.match(api.post({ action: "personalVotingPrompt", name: "Ana.Silva", memberId: "ana", month: "2027-01" }).error, /não está aberta/);
+  const response = api.post({ action: "personalVotingPrompt", name: "Ana.Silva", memberId: "ana", month: "2026-12" });
+  assert.deepEqual(response.votingPromptMonths, ["2026-12"]);
+  assert.deepEqual(api.getPersonal("Ana.Silva").votingPromptMonths, ["2026-12"]);
+  assert.deepEqual(api.getPersonal("Bia.Silva").votingPromptMonths, []);
+  const again = api.post({ action: "personalVotingPrompt", name: "Ana.Silva", memberId: "ana", month: "2026-12" });
+  assert.deepEqual(again.votingPromptMonths, ["2026-12"]);
+  api.post({ action: "personalSet", name: "Ana.Silva", date: "2026-12-06", session: "morning",
+    entry: { id: "musica", transpose: 0, capo: 0 } });
+  const beforeRename = api.getPersonal("Ana.Silva");
+  const renamed = api.post({ action: "personalRename", oldName: "Ana.Silva", name: "Ana.Teste",
+    expectedVersion: beforeRename.version, profile: { ...beforeRename.profile, name: "Ana.Teste" } });
+  assert.deepEqual(renamed.votingPromptMonths, ["2026-12"]);
+  assert.deepEqual(api.getPersonal("Ana.Teste").votingPromptMonths, ["2026-12"]);
 });
 
 test("mudar usuário de acesso renomeia o perfil sem perder repertório ou vínculo com a escala", () => {
@@ -528,6 +555,22 @@ function planningFixture() {
     }
   };
 }
+
+test("aviso da liderança exige autenticação e não altera votos ou reaparece ao reabrir", () => {
+  const { api, manager } = planningService(planningFixture(), true);
+  const before = api.post({ action: "adminGetPlanning", ...manager });
+  assert.ok(api.post({ action: "personalVotingPrompt", name: "Lider.Um", memberId: "leader", month: "2026-12" }).error);
+  const result = api.post({ action: "personalVotingPrompt", name: "Lider.Um", memberId: "leader", month: "2026-12", ...manager });
+  assert.deepEqual(result.votingPromptMonths, ["2026-12"]);
+  const after = api.post({ action: "adminGetPlanning", ...manager });
+  assert.deepEqual(after.availabilityBySession, before.availabilityBySession);
+  after.periods["2026-12"].votingClosed = true;
+  const closed = api.post({ action: "save", ...manager, expectedVersion: after.version, schedule: after });
+  assert.match(api.post({ action: "personalVotingPrompt", name: "Lider.Um", memberId: "leader", month: "2026-12", ...manager }).error, /não está aberta/);
+  closed.periods["2026-12"].votingClosed = false;
+  api.post({ action: "save", ...manager, expectedVersion: closed.version, schedule: closed });
+  assert.deepEqual(api.getPersonal("Lider.Um").votingPromptMonths, ["2026-12"]);
+});
 
 test("tons compartilhados são separados por data e turno, protegidos até publicar e preservados em clientes antigos", () => {
   const fixture = planningFixture();
