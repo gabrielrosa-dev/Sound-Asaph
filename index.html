@@ -67,7 +67,7 @@
             <div class="repertoire-controls">
               <label>Data <input id="repertoire-date" type="date"></label>
               <div><span class="field-label">Turno</span><div id="repertoire-sessions" class="session-switch" role="group" aria-label="Turno do repertório">
-                <button type="button" class="subtle active" data-session="morning" aria-pressed="true">☀ <span>Manhã</span></button><button type="button" class="subtle" data-session="evening" aria-pressed="false">☾ <span>Noite</span></button>
+                <button type="button" class="subtle" data-session="morning" aria-pressed="false">☀ <span>Manhã</span></button><button type="button" class="subtle active" data-session="evening" aria-pressed="true">☾ <span>Noite</span></button>
               </div></div>
             </div>
             <p class="hint">Escolha a data e o turno para consultar seu repertório.</p>
@@ -99,6 +99,11 @@
           <div class="card-heading"><div><p class="eyebrow">ORGANIZAÇÃO DO MÊS</p><h2>Planejamento da escala</h2></div></div>
           <div class="form-grid"><label>Votação abre<input id="period-start" type="date"></label><label>Votação fecha<input id="period-end" type="date"></label></div>
           <div class="button-row"><button id="save-period" class="subtle" type="button">Salvar período</button></div>
+          <div id="morning-policy-controls" class="special-date-form" hidden>
+            <h3>Turno da manhã nos novos meses</h3>
+            <p class="hint">A configuração vale para todos os meses criados após esta atualização. Meses anteriores e datas especiais mantêm suas regras.</p>
+            <button id="toggle-morning-policy" class="subtle" type="button"></button>
+          </div>
           <div class="inline-form special-date-form"><label>Data especial<input id="special-date" type="date"></label><label>Descrição<input id="special-date-description" type="text" maxlength="250" placeholder="Ex.: culto especial"></label><label>Ensaio manhã<input id="special-time-morning" type="time"></label><label>Ensaio noite<input id="special-time-evening" type="time"></label><button id="add-date" class="primary" type="button">＋ Adicionar data</button></div>
           <p class="field-help">Informe o horário de pelo menos um turno. Deixe vazio o turno que não acontecerá.</p>
         </div>

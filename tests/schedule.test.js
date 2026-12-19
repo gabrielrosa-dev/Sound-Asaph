@@ -85,7 +85,7 @@ function service(initialFiles = {}, initialSheetRows = []) {
 
 test("Apps Script declara suporte a papéis fixos", () => {
   const api = service();
-  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true });
+  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true });
 });
 
 test("migração preserva cargos existentes e líderes autenticados podem nomear outros líderes", () => {
@@ -215,6 +215,7 @@ test("cópia de repertório compartilhado anterior não sobrescreve ajustes pess
   const date = "2026-12-13";
   const shared = { id: "musica", transpose: 0, capo: 0 };
   const initial = api.get();
+  initial.morningEnabled = true;
   initial.periods["2026-12"] = { start: "2026-12-01", end: "2026-12-05", locked: true, votingClosed: true };
   assert.ok(!api.post({ action: "save", password: "test-secret", expectedVersion: initial.version, schedule: initial }).error);
   api.post({ action: "addRepertoire", date, session: "morning", entry: shared });
@@ -497,6 +498,7 @@ test("votação só altera datas válidas durante o período aberto", () => {
 test("prorrogar prazo vencido permite votar sem apagar votos anteriores", () => {
   const api = service();
   const initial = api.post({ action: "register", member: { id: "one", name: "Pessoa.Um", instruments: ["Teclado"], vocals: [] } });
+  initial.morningEnabled = true;
   initial.periods["2026-12"] = { start: "2026-11-25", end: "2026-11-30", locked: false, votingClosed: false };
   initial.availabilityBySession.one = { morning: ["2026-12-06"], evening: [] };
   const expired = api.post({ action: "save", password: "test-secret", expectedVersion: initial.version, schedule: initial });
@@ -555,6 +557,74 @@ function planningFixture() {
     }
   };
 }
+
+test("configuração global protege meses anteriores, dados desativados e datas especiais", () => {
+  const { api, manager } = planningService(planningFixture(), true);
+  const save = schedule => api.post({ action: "save", ...manager, expectedVersion: schedule.version, schedule });
+  let full = api.post({ action: "adminGetPlanning", ...manager });
+  full.periods["2027-02"] = { start: "2026-12-01", end: "2026-12-05", locked: false, votingClosed: false, followMorningSetting: false };
+  full.dates.push("2027-02-04");
+  full.rehearsalTimes["2027-02-04"] = { morning: "09:00", evening: "" };
+  full = save(full);
+  assert.equal(full.periods["2026-12"].followMorningSetting, false);
+  assert.equal(full.periods["2027-02"].followMorningSetting, true);
+  const vote = (date, session) => api.post({ action: "availabilitySession", memberId: "one", date, session, available: true });
+  assert.ok(!vote("2026-12-06", "morning").error);
+  assert.match(vote("2027-02-07", "morning").error, /não está ativo/);
+  assert.ok(!vote("2027-02-07", "evening").error);
+  assert.ok(!vote("2027-02-04", "morning").error);
+  full = api.post({ action: "adminGetPlanning", ...manager });
+  full.morningEnabled = true;
+  full = save(full);
+  assert.ok(!vote("2027-02-07", "morning").error);
+  const entry = { id: "pessoal", transpose: 1, capo: 0 };
+  assert.ok(!api.post({ action: "personalSet", name: "Pessoa.Um", date: "2027-02-07", session: "morning", entry }).error);
+  full = api.post({ action: "adminGetPlanning", ...manager });
+  full.occupations["2027-02-07"] = { morning: [{ memberId: "one", instrument: "Flauta", vocal: "" }], evening: [] };
+  full.sharedSongs["2027-02-07"] = { morning: ["outra"], evening: [] };
+  full = save(full);
+  full.morningEnabled = false;
+  full = save(full);
+  assert.equal(full.occupations["2027-02-07"].morning.length, 1);
+  const modified = structuredClone(full);
+  modified.occupations["2027-02-07"].morning = [];
+  assert.match(save(modified).error, /turno desativado/);
+  const changedVote = structuredClone(full);
+  changedVote.availabilityBySession.one.morning = changedVote.availabilityBySession.one.morning.filter(date => date !== "2027-02-07");
+  assert.match(save(changedVote).error, /turno desativado/);
+  delete full.morningEnabled;
+  delete full.periods["2027-02"].followMorningSetting;
+  full = save(full);
+  assert.equal(full.morningEnabled, false);
+  assert.equal(full.periods["2027-02"].followMorningSetting, true);
+  full.periods["2027-02"].votingClosed = true;
+  full.periods["2027-02"].locked = true;
+  full = save(full);
+  assert.deepEqual(api.getPersonal("Pessoa.Um").repertoires["2027-02-07"].morning, [entry]);
+  full.morningEnabled = true;
+  assert.match(save(full).error, /Reabra os planejamentos/);
+  full.morningEnabled = false;
+  full.periods["2027-02"].locked = false;
+  full = save(full);
+  full.morningEnabled = true;
+  full = save(full);
+  full.periods["2027-02"].locked = true;
+  full = save(full);
+  assert.equal(full.periods["2027-02"].locked, true);
+  assert.deepEqual(api.getPersonal("Pessoa.Um").repertoires["2027-02-07"].morning, [{ id: "outra", transpose: 0, capo: 0 }]);
+});
+
+test("sublíder não pode alterar a configuração global da manhã", () => {
+  const { api, manager } = planningService(planningFixture(), true);
+  const member = api.getPersonal("Pessoa.Dois");
+  assert.equal(api.post({ action: "adminUpdateUser", ...manager, name: "Pessoa.Dois", expectedVersion: member.version,
+    profile: { ...member.profile, role: "subleader" } }).user.profile.role, "subleader");
+  const leaderToken = api.post({ action: "leaderLogin", name: "Pessoa.Dois", password: "test-secret" }).token;
+  const asSub = { actor: "Pessoa.Dois", leaderToken };
+  const full = api.post({ action: "adminGetPlanning", ...asSub });
+  full.morningEnabled = true;
+  assert.match(api.post({ action: "save", ...asSub, expectedVersion: full.version, schedule: full }).error, /exclusivo do líder/);
+});
 
 test("aviso da liderança exige autenticação e não altera votos ou reaparece ao reabrir", () => {
   const { api, manager } = planningService(planningFixture(), true);
@@ -889,7 +959,7 @@ test("datas especiais exigem horário, preservam turnos antigos e rejeitam voto 
   assert.deepEqual(full.rehearsalTimes["2026-12-04"], { morning: "09:15", evening: "" });
 });
 
-test("quinto domingo permite apenas voto da manhã e exige equipes iguais ao publicar, exceto em data especial", () => {
+test("quinto domingo comum não aceita votos, mas data especial permite turno programado", () => {
   const fixture = planningFixture();
   fixture.periods["2026-11"] = { start: "2026-12-01", end: "2026-12-05", locked: false, votingClosed: false };
   fixture.occupations["2026-11-29"] = {
@@ -898,14 +968,12 @@ test("quinto domingo permite apenas voto da manhã e exige equipes iguais ao pub
   };
   const { api, manager } = planningService(fixture, true);
   const vote = session => api.post({ action: "availabilitySession", memberId: "one", date: "2026-11-29", session, available: true });
-  assert.match(vote("evening").error, /somente na manhã/);
-  assert.ok(!vote("morning").error);
+  assert.match(vote("evening").error, /não está ativo/);
+  assert.match(vote("morning").error, /não está ativo/);
   let full = api.post({ action: "adminGetPlanning", ...manager });
   const save = schedule => api.post({ action: "save", ...manager, expectedVersion: schedule.version, schedule });
   full.periods["2026-11"].votingClosed = true;
   full.periods["2026-11"].locked = true;
-  assert.match(save(full).error, /Unifique/);
-  full.occupations["2026-11-29"].evening = structuredClone(full.occupations["2026-11-29"].morning);
   full = save(full);
   assert.equal(full.periods["2026-11"].locked, true);
   full.periods["2026-11"].locked = false;

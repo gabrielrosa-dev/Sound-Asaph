@@ -29,6 +29,7 @@ test("repertório apresenta contagem, ordem e ajustes do turno selecionado", () 
     element: node,
     button: (text, className) => node("button", className, text),
     repertoireSession: "morning",
+    updateRepertoireSessions: () => true,
     repertoireEntries: () => entries,
     renderRepertoireChoices() {},
     songs: [{ id: "one", title: "Canção", artist: "Artista", key: "C" }],
@@ -157,7 +158,7 @@ test("destaque do modo culto respeita horário do turno, escala publicada e meia
     }
   };
   vm.createContext(context);
-  vm.runInContext(["validDate", "isSunday", "rehearsalTime", "sessionEnabled", "shouldHighlightCult"].map(get).join("\n"), context);
+  vm.runInContext(["validDate", "isSunday", "isFifthSunday", "rehearsalTime", "sessionEnabled", "shouldHighlightCult"].map(get).join("\n"), context);
   const at = (date, time, id) => context.shouldHighlightCult(new Date(`${date}T${time}:00`), id);
   assert.equal(at("2026-12-20", "07:29", "ana"), false);
   assert.equal(at("2026-12-20", "07:30", "ana"), true);

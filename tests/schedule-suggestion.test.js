@@ -41,6 +41,7 @@ function fixture(availability = {}) {
         { id: "bia", name: "Bia.Souza", instruments: ["Teclado"], vocals: ["Tenor"] }
       ],
       dates: ["2026-12-24"],
+      periods: { "2026-11": { followMorningSetting: false }, "2026-12": { followMorningSetting: false } },
       rehearsalTimes: {},
       availability,
       availabilityBySession: Object.fromEntries(Object.entries(availability).map(([id, dates]) =>
@@ -96,7 +97,23 @@ test("sugestão usa votos por turno e pode combinar um instrumento e um vocal", 
     JSON.stringify([{ memberId: "bia", instrument: "Teclado", vocal: "Tenor" }]));
 });
 
-test("quinto domingo usa voto e equipe da manhã nos dois turnos, salvo quando é especial", () => {
+test("turnos dos novos meses seguem configuração global sem alterar meses antigos ou datas especiais", () => {
+  const context = fixture();
+  context.schedule.periods["2027-01"] = { followMorningSetting: true };
+  context.schedule.morningEnabled = false;
+  assert.equal(context.sessionEnabled("2026-12-20", "morning"), true);
+  assert.equal(context.sessionEnabled("2027-01-03", "morning"), false);
+  assert.equal(context.sessionEnabled("2027-01-03", "evening"), true);
+  assert.equal(context.sessionEnabled("2027-01-31", "evening"), false);
+  context.schedule.dates.push("2027-01-31");
+  context.schedule.rehearsalTimes["2027-01-31"] = { morning: "09:00", evening: "" };
+  assert.equal(context.sessionEnabled("2027-01-31", "morning"), true);
+  assert.equal(context.sessionEnabled("2027-01-31", "evening"), false);
+  context.schedule.morningEnabled = true;
+  assert.equal(context.sessionEnabled("2027-01-03", "morning"), true);
+});
+
+test("quinto domingo comum não gera escala, mas data especial continua disponível", () => {
   const context = fixture();
   context.schedule.dates = [];
   context.schedule.availabilityBySession = {
@@ -105,9 +122,7 @@ test("quinto domingo usa voto e equipe da manhã nos dois turnos, salvo quando �
   };
   context.today = () => "2026-11-01";
   let result = context.createScheduleSuggestion("2026-11");
-  assert.equal(JSON.stringify(result.occupations["2026-11-29"].morning),
-    JSON.stringify([{ memberId: "ana", instrument: "Violão", vocal: "Melodia" }]));
-  assert.equal(JSON.stringify(result.occupations["2026-11-29"].evening), JSON.stringify(result.occupations["2026-11-29"].morning));
+  assert.equal(result.occupations["2026-11-29"], undefined);
   context.schedule.dates = ["2026-11-29"];
   context.schedule.rehearsalTimes["2026-11-29"] = { morning: "", evening: "18:00" };
   result = context.createScheduleSuggestion("2026-11");
@@ -128,9 +143,9 @@ test("horários por domingo e datas especiais alimentam mensagens separadas", ()
   context.songs = [];
   vm.runInContext([functionSource("rehearsalTime"), functionSource("scheduleMessage")].join("\n"), context);
   assert.deepEqual(["01", "08", "15", "22", "29"].map(day => context.rehearsalTime(`2026-11-${day}`, "morning")),
-    ["08:30", "08:30", "08:30", "08:30", "08:30"]);
+    ["08:30", "08:30", "08:30", "08:30", undefined]);
   assert.deepEqual(["01", "08", "15", "22", "29"].map(day => context.rehearsalTime(`2026-11-${day}`, "evening")),
-    ["11:20", "17:20", "11:20", "17:20", "08:30"]);
+    ["11:20", "17:20", "11:20", "17:20", undefined]);
   const morning = context.scheduleMessage("2026-11", "morning");
   const evening = context.scheduleMessage("2026-11", "evening");
   assert.match(morning, /Ana\.Silva/);
@@ -173,7 +188,7 @@ test("prévia sem disponibilidade explica por que não há escala e impede aplic
   assert.equal(context.nodes["#suggestion-save-error"].hidden, true);
 });
 
-test("prévia separa pessoas e funções por turno e identifica turno não previsto", () => {
+test("prévia mostra apenas turnos previstos e separa pessoas e funções", () => {
   const context = fixture();
   context.schedule.rehearsalTimes["2026-12-24"] = { morning: "", evening: "19:00" };
   const suggestion = {
@@ -183,8 +198,8 @@ test("prévia separa pessoas e funções por turno e identifica turno não previ
   context.renderScheduleSuggestion(suggestion);
   const [header, turns] = context.nodes["#suggestion-preview-list"].children[0].children;
   assert.equal(header.children[1].textContent, "Data especial");
-  assert.equal(turns.children[0].children[1].textContent, "Turno não previsto.");
-  const person = turns.children[1].children[1].children[0];
+  assert.equal(turns.children.length, 1);
+  const person = turns.children[0].children[1].children[0];
   assert.equal(person.children[0].textContent, "Ana.Silva");
   assert.deepEqual(person.children[1].children.map(role => role.textContent), ["Violão", "Melodia"]);
 });
@@ -255,7 +270,7 @@ test("ajuste de ocupações lista apenas quem votou no turno sem apagar atribui�
     ana: { morning: ["2026-11-29"], evening: [] },
     bia: { morning: [], evening: ["2026-11-29"] }
   };
-  assert.deepEqual(editorNames(editor("2026-11-29", "evening")), ["Ana.Silva"]);
+  assert.deepEqual(editorNames(editor("2026-11-29", "evening")), ["Bia.Souza"]);
   context.schedule.dates.push("2026-11-29");
   assert.deepEqual(editorNames(editor("2026-11-29", "evening")), ["Bia.Souza"]);
 });
@@ -323,7 +338,7 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   const nodes = {
     "#schedule-month": { value: "2026-12" },
     "#period-start": {}, "#period-end": {}, "#lock-schedule": {}, "#close-voting": {}, "#reopen-expired-voting": {},
-    "#schedule-dates": element("div")
+    "#schedule-dates": element("div"), "#morning-policy-controls": {}, "#toggle-morning-policy": {}, "#copy-schedule-morning": {}
   };
   const context = {
     profile: { id: "ana", role: "admin" },
