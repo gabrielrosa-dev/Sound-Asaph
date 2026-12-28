@@ -11,6 +11,8 @@ const KEYS = {
   schedule: "sound-asaph-schedule",
   legacyShared: "sound-asaph-shared-repertoire-backup-v1",
   personal: "sound-asaph-personal-repertoire-v1:",
+  googleSession: "sound-asaph-google-session-v1",
+  keepGoogleSession: "sound-asaph-keep-google-session-v1",
   theme: "sound-asaph-stage-mode"
 };
 const INSTRUMENTS = ["Teclado", "Violão", "Guitarra", "Guitarra base", "Baixo", "Bateria", "Flauta"];
@@ -85,6 +87,7 @@ let scheduleSupportsPersonalSync = !apiUrl;
 let scheduleSupportsMorningPolicy = !apiUrl;
 let toastTimer;
 let googleCredential = "";
+let googleLoginBusy = false;
 
 function readStored(key, fallback) {
   try {
@@ -183,10 +186,33 @@ function openProfile() {
   setTimeout(initGoogleSignIn, 100);
 }
 
+function persistGoogleSession(profileValue, email) {
+  const keep = $("#keep-google-login")?.checked !== false;
+  persist(KEYS.keepGoogleSession, keep);
+  if (keep) persist(KEYS.googleSession, { email: String(email || "").toLowerCase(), profileId: profileValue?.id || "", name: profileValue?.name || "" });
+  else {
+    try { localStorage.removeItem(KEYS.googleSession); } catch (error) { console.error("Não foi possível limpar a sessão Google.", error); }
+  }
+}
+
+function clearGoogleSession() {
+  try {
+    localStorage.removeItem(KEYS.googleSession);
+    localStorage.removeItem(KEYS.keepGoogleSession);
+  } catch (error) { console.error("Não foi possível limpar o acesso salvo.", error); }
+  if (typeof google === "object" && google.accounts?.id?.disableAutoSelect) google.accounts.id.disableAutoSelect();
+  profile = null;
+  personal = { version: 0, repertoires: {} };
+  personalAvailable = false;
+  try { localStorage.removeItem(KEYS.profile); } catch (error) { console.error("Não foi possível limpar o perfil local.", error); }
+  applyProfile();
+  if (!$("#google-login-dialog").open) $("#google-login-dialog").showModal();
+}
+
 function initGoogleSignIn() {
   if (!googleClientId) return;
-  const container = $("#google-signin-button");
-  if (!container || typeof google !== "object" || !google.accounts?.id) return;
+  const containers = ["#google-signin-button", "#google-login-button"];
+  if (typeof google !== "object" || !google.accounts?.id) return;
   google.accounts.id.initialize({
     client_id: googleClientId,
     callback: async response => {
@@ -205,9 +231,23 @@ function initGoogleSignIn() {
             body: JSON.stringify({ action: "googleLogin", idToken: googleCredential }) });
           const verified = await result.json();
           if (verified.error) throw new Error(verified.error);
+          if (verified.needsProfileSetup && verified.account?.profile) {
+            profile = null;
+            instrumentPriority = [...(verified.account.profile.instruments || [])];
+            vocalPriority = [...(verified.account.profile.vocals || [])];
+            $("#profile-name").value = verified.account.profile.name || `${payload.name ? payload.name.replace(/\s+/g, ".") : "Usuario.Membro"}`;
+            $("#profile-email").value = String(payload.email).toLower();
+            persist(KEYS.keepGoogleSession, $("#keep-google-login")?.checked !== false);
+            persist(KEYS.googleSession, { email: String(payload.email).toLower(), profileId: verified.account.profile.id, name: verified.account.profile.name });
+            $("#google-login-dialog").close();
+            if (!$("#profile-dialog").open) $("#profile-dialog").showModal();
+            notify("Cadastro encontrado parcialmente. Complete nome e instrumentos ou vocais.");
+          } else
           if (verified.account?.profile) {
             await activatePersonalAccount(verified.account);
+            persistGoogleSession(verified.account.profile, String(payload.email).toLower());
             $("#profile-dialog").close();
+            if ($("#google-login-dialog").open) $("#google-login-dialog").close();
             notify("Login Google confirmado.");
           } else if (verified.account) {
             const candidate = verified.account.profile?.name || (verified.account.name?.includes(".Pendente") ? "" : verified.account.name);
@@ -225,8 +265,13 @@ function initGoogleSignIn() {
       }
     }
   });
-  container.replaceChildren();
-  google.accounts.id.renderButton(container, { theme: "outline", size: "large", width: 280, text: "continue_with", locale: "pt-BR" });
+  containers.forEach(selector => {
+    const container = $(selector);
+    if (container) {
+      container.replaceChildren();
+      google.accounts.id.renderButton(container, { theme: "outline", size: "large", width: 280, text: "continue_with", locale: "pt-BR" });
+    }
+  });
 }
 
 function renderPriorities() {
@@ -480,6 +525,11 @@ $("#cancel-profile").addEventListener("click", () => {
   $("#profile-dialog").close();
 });
 $("#profile-button").addEventListener("click", openProfile);
+$("#google-switch-account").addEventListener("click", () => {
+  if (typeof google === "object" && google.accounts?.id?.prompt) google.accounts.id.prompt();
+  if (typeof google === "object" && google.accounts?.id?.disableAutoSelect) google.accounts.id.disableAutoSelect();
+});
+$("#google-logout").addEventListener("click", clearGoogleSession);
 $("#nav-catalog").addEventListener("click", () => showPage("catalog"));
 $("#back-catalog").addEventListener("click", () => showPage("catalog"));
 $$("[data-close]").forEach(node => node.addEventListener("click", () => $(`#${node.dataset.close}`).close()));
@@ -2531,19 +2581,36 @@ $("#reset-users").addEventListener("click", () => {
 $("#reset-users-form").addEventListener("submit", async event => {
   event.preventDefault();
   const emails = $("#reset-users-emails").value;
-  if (!emails.trim()) { $("#reset-users-error").textContent = "Informe os e-mails dos membros."; return; }
   if (!confirm("Excluir todos os cadastros antigos e criar os convites pelos e-mails informados? O líder configurado será preservado.")) return;
   await withButtonBusy(event.submitter || $("#reset-users-form button[type=submit]"), "Resetando cadastros…", async () => {
     try {
       const result = await postAdmin({ action: "adminResetAccounts", emails });
       $("#reset-users-dialog").close();
       $("#reset-users-emails").value = "";
-      notify(`${result.pendingCount} convites criados. Os cadastros antigos foram removidos.`, "success");
+      notify(emails.trim() ? `${result.pendingCount} convites criados. Os cadastros antigos foram removidos.` :
+        "Todos os acessos, exceto o líder, foram removidos.", "success");
       await loadSchedule();
       await loadAdminUsers();
     } catch (error) {
       console.error("Falha ao resetar cadastros.", error);
       $("#reset-users-error").textContent = error.message;
+    }
+  });
+});
+$("#clear-all-accounts").addEventListener("click", async () => {
+  if (!confirm("Limpar todos os cadastros exceto o líder configurado e manter o acesso atual do líder?")) return;
+  await withButtonBusy($("#clear-all-accounts"), "Limpando acessos…", async () => {
+    try {
+      const result = await postAdmin({ action: "adminResetAccounts", emails: "" });
+      $("#reset-users-dialog").close();
+      $("#reset-users-emails").value = "";
+      notify("Todos os acessos, exceto o líder, foram removidos.", "success");
+      await loadSchedule();
+      await loadAdminUsers();
+      return !!result;
+    } catch (error) {
+      $("#reset-users-error").textContent = error.message;
+      return false;
     }
   });
 });
@@ -2887,12 +2954,25 @@ async function start() {
   if (isFifthSunday(nextSundayValue)) nextSunday.setDate(nextSunday.getDate() + 7);
   $("#repertoire-date").value = `${nextSunday.getFullYear()}-${String(nextSunday.getMonth() + 1).padStart(2, "0")}-${String(nextSunday.getDate()).padStart(2, "0")}`;
   applyProfile();
+  const keepSession = readStored(KEYS.keepGoogleSession, true);
+  const savedGoogleSession = keepSession ? readStored(KEYS.googleSession, null) : null;
+  if (!validProfile(profile) && savedGoogleSession?.email) {
+    $("#google-login-error").textContent = "";
+  }
+  if (validProfile(profile)) {
+    $("#google-logout").hidden = false;
+  } else {
+    $("#google-logout").hidden = true;
+  }
   refreshCultHighlight();
   refreshNextServiceCard();
   setInterval(refreshNextServiceCard, 60000);
   restorePersonal();
   if (validProfile(profile)) loadPersonal().catch(error => console.error("Falha ao carregar repertório pessoal.", error));
-  if (!validProfile(profile)) openProfile();
+  if (!validProfile(profile)) {
+    setTimeout(initGoogleSignIn, 200);
+    if (!$("#google-login-dialog").open) $("#google-login-dialog").showModal();
+  }
   if (!Array.isArray(localSongs)) { localSongs = []; notify("Não foi possível ler o catálogo local anterior."); }
   if (!Array.isArray(deleted)) deleted = [];
   if (!Array.isArray(setlist)) setlist = [];

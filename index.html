@@ -139,6 +139,19 @@
     </section>
   </main>
 
+  <dialog id="google-login-dialog" aria-labelledby="google-login-title">
+    <div class="dialog-body">
+      <p class="eyebrow">ACESSO DO LOUVOR</p>
+      <h2 id="google-login-title">Entre com sua conta Google</h2>
+      <p class="hint">O e-mail identifica sua conta e sincroniza o cadastro neste aparelho e nos demais.</p>
+      <div id="google-login-button"></div>
+      <p id="google-login-error" class="error" role="alert"></p>
+      <label><input id="keep-google-login" type="checkbox" checked> Manter acesso neste aparelho</label>
+      <button id="google-switch-account" class="subtle" type="button">Usar outra conta Google</button>
+      <button id="google-logout" class="subtle" type="button" hidden>Sair da conta atual</button>
+    </div>
+  </dialog>
+
   <nav class="bottom-nav" aria-label="Navegação principal">
     <button id="nav-catalog" class="active" type="button"><span>▤</span>Catálogo</button>
     <button id="nav-cult" type="button"><span>⛶</span>Modo Culto</button>
@@ -233,7 +246,7 @@
       <p class="notice" data-type="warning">Esta ação remove os cadastros atuais, disponibilidades e ocupações de outros membros. O líder configurado será preservado.</p>
       <label>E-mails separados por vírgula, espaço ou linha<textarea id="reset-users-emails" rows="8" required></textarea></label>
       <p id="reset-users-error" class="error" role="alert"></p>
-      <div class="button-row"><button class="subtle" type="button" data-close="reset-users-dialog">Cancelar</button><button class="primary" type="submit">Resetar e criar convites</button></div>
+      <div class="button-row"><button class="subtle" type="button" data-close="reset-users-dialog">Cancelar</button><button id="clear-all-accounts" class="subtle" type="button">Limpar todos os acessos</button><button class="primary" type="submit">Resetar e criar convites</button></div>
     </form>
   </dialog>
 

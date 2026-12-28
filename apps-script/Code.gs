@@ -99,6 +99,7 @@ function doPost(event) {
     if (body.action === "googleLogin") {
       var googleAccount = verifyGoogleLogin_(body.idToken);
       var accounts = readPersonalAccounts_();
+      var isNewAccount = false;
       var account = accounts.find(function (item) {
         var email = item.email || (item.profile && item.profile.email) || "";
         return email.toLowerCase() === googleAccount.email;
@@ -110,6 +111,7 @@ function doPost(event) {
         writePersonalAccounts_(accounts);
       }
       if (account && !account.profile) {
+        isNewAccount = true;
         var displayName = googleProfileName_(googleAccount);
         var nameKey = personalName_(displayName);
         var suffix = 2;
@@ -132,6 +134,7 @@ function doPost(event) {
         writePersonalAccounts_(accounts);
       }
       if (!account) {
+        isNewAccount = true;
         var baseName = googleProfileName_(googleAccount);
         var displayName = baseName;
         var nameKey = personalName_(displayName);
@@ -170,7 +173,10 @@ function doPost(event) {
         email: googleAccount.email,
         name: googleAccount.name,
         googleId: googleAccount.googleId,
-        account: account || null
+        account: account || null,
+        isNewAccount: isNewAccount,
+        needsProfileSetup: !!(account && account.profile && account.profile.role === "member" &&
+          (!account.profile.instruments.length && !account.profile.vocals.length))
       });
     }
     if (body.action === "leaderLogin") {
@@ -1194,7 +1200,6 @@ function resetAccountsAndImportEmails_(body) {
   var emails = typeof body.emails === "string" ? body.emails : "";
   var found = emails.match(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
   var uniqueEmails = Array.from(new Set(found.map(function (email) { return email.trim().toLowerCase(); })));
-  if (!uniqueEmails.length) throw new Error("Nenhum e-mail válido foi informado.");
 
   leader.profile = cleanPersonalProfile_({
     id: leader.profile.id,

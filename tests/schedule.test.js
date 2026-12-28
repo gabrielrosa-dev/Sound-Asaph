@@ -140,6 +140,20 @@ test("líder envia convites somente aos e-mails informados", () => {
   assert.deepEqual(sent.emails, ["gabriel030203.gb@gmail.com", "danisalles622@gmail.com"]);
 });
 
+test("limpeza completa preserva apenas o líder sem criar convites", () => {
+  const api = service();
+  const leader = { name: "Gabriel.Rosa", id: "ui-admin", role: "admin", instruments: ["Guitarra", "Violão"], vocals: ["Melodia"] };
+  api.post({ action: "personalProfile", name: leader.name, profile: leader, createOnly: true, password: "test-secret" });
+  api.post({ action: "personalProfile", name: "Outro.Membro", createOnly: true,
+    profile: { id: "outro", name: "Outro.Membro", role: "member", instruments: ["Baixo"], vocals: [] } });
+  api.setProperty("LEADER_NAME", leader.name);
+  const token = api.post({ action: "leaderLogin", name: leader.name, password: "test-secret" }).token;
+  const reset = api.post({ action: "adminResetAccounts", actor: leader.name, leaderToken: token, emails: "" });
+  assert.equal(reset.pendingCount, 0);
+  assert.equal(api.getPersonal("Outro.Membro").profile, null);
+  assert.equal(api.getPersonal("Gabriel.Rosa").profile.role, "admin");
+});
+
 test("reset preserva o líder e cria convites pendentes pelos e-mails", () => {
   const api = service();
   const leader = { name: "Gabriel.Rosa", id: "ui-admin", role: "admin", instruments: ["Teclado"], vocals: [] };
