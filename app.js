@@ -2492,6 +2492,12 @@ $("#create-user").addEventListener("click", () => openAdminUserEditor());
 $("#send-invites").addEventListener("click", () => {
   if (!isManager() || profile.role !== "admin") { notify("Somente o líder pode enviar convites.", "warning"); return; }
   $("#send-invites-error").textContent = "";
+  if (!$("#send-invites-emails").value) $("#send-invites-emails").value = [
+    "gabriel030203.GB@gmail.com",
+    "danisalles622@gmail.com",
+    "gabriellouvor03@gmail.com",
+    "daniel.vseduardo@gmail.com"
+  ].join("\n");
   $("#send-invites-dialog").showModal();
 });
 $("#send-invites-form").addEventListener("submit", async event => {
@@ -2515,11 +2521,10 @@ $("#reset-users").addEventListener("click", () => {
   if (!isManager() || profile.role !== "admin") { notify("Somente o líder pode resetar os cadastros.", "warning"); return; }
   $("#reset-users-error").textContent = "";
   if (!$("#reset-users-emails").value) $("#reset-users-emails").value = [
-    "thiagoeverlyn@gmail.com", "eliuhahner@gmail.com", "diegoessouza@gmail.com",
-    "deborabsilva06@gmail.com", "tjs.thiago@gmail.com", "milenevt@onda.com.br",
-    "daniel.vseduardo@gmail.com", "lucasmuzel@outlook.com", "matheusmuzel06@gmail.com",
-    "nicoletakedaa@gmail.com", "leandro@pradometalurgica.com", "danisalles622@gmail.com",
-    "mirianbrasileirosilva@gmail.com", "gabriellouvor03@gmail.com", "louvor.ipbhauer@gmail.com"
+    "gabriel030203.GB@gmail.com",
+    "danisalles622@gmail.com",
+    "gabriellouvor03@gmail.com",
+    "daniel.vseduardo@gmail.com"
   ].join("\n");
   $("#reset-users-dialog").showModal();
 });
