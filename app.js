@@ -302,7 +302,7 @@ function applyProfile() {
   $("#app").hidden = !validProfile(profile);
   $$(".admin-only").forEach(node => { node.hidden = !isManager(); });
   setScheduleTab(scheduleTab);
-  $("#profile-button").textContent = profile?.name || "Meu perfil";
+  $("#profile-button").textContent = profile?.name ? `⚙ ${profile.name}` : "⚙ Meu perfil";
 }
 function isManager() { return ["admin", "subleader"].includes(profile?.role) && leaderUnlocked; }
 function setScheduleTab(tab) {
@@ -2407,11 +2407,22 @@ function renderTeamManagement() {
     row.append(identity, element("span", `team-state ${stateClass}`, state));
     const actions = element("div", "team-actions");
     if (user && (user.profile.role !== "admin" || profile?.role === "admin")) {
-      actions.append(button("Editar perfil", "subtle", () => openAdminUserEditor(user)));
-      if (user.profile.role !== "admin" || profile?.role === "admin") actions.append(button(user.active ? "Desativar cadastro" : "Reativar cadastro", "subtle", event =>
-        setAdminUserActive(user, !user.active, event.currentTarget)));
+      const editAction = button("✎", "team-icon-action", () => openAdminUserEditor(user));
+      editAction.setAttribute("aria-label", `Editar perfil de ${name}`);
+      editAction.title = "Editar perfil";
+      actions.append(editAction);
+      if (user.profile.role !== "admin" || profile?.role === "admin") {
+        const statusAction = button(user.active ? "⊘" : "✓", "team-icon-action", event =>
+          setAdminUserActive(user, !user.active, event.currentTarget));
+        statusAction.setAttribute("aria-label", user.active ? `Desativar cadastro de ${name}` : `Reativar cadastro de ${name}`);
+        statusAction.title = user.active ? "Desativar cadastro" : "Reativar cadastro";
+        actions.append(statusAction);
+      }
     } else if (!user && adminUsersLoaded && isManager()) {
-      actions.append(button("Remover da escala", "subtle", event => removeScheduleMember(member, event.currentTarget)));
+      const removeAction = button("×", "team-icon-action team-icon-danger", event => removeScheduleMember(member, event.currentTarget));
+      removeAction.setAttribute("aria-label", `Remover ${name} da escala`);
+      removeAction.title = "Remover da escala";
+      actions.append(removeAction);
     }
     if (actions.childElementCount) row.append(actions);
     list.append(row);

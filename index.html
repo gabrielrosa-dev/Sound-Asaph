@@ -129,7 +129,13 @@
         <div id="team-management" class="card admin-only">
           <div class="section-title team-management-heading">
             <div><p class="eyebrow">GESTÃO DA EQUIPE</p><h2>Equipe e cadastros</h2></div>
-            <div class="button-row"><button id="create-user" class="primary" type="button">＋ Cadastrar membro</button><button id="send-invites" class="subtle" type="button">Enviar convites por e-mail</button><button id="reset-users" class="subtle" type="button">Resetar cadastros e importar e-mails</button><button id="refresh-users" class="subtle" type="button">Atualizar cadastros</button><button id="toggle-inactive-users" class="subtle" type="button" aria-pressed="false" hidden>Mostrar desativados</button></div>
+            <div class="team-toolbar" aria-label="Ações da equipe">
+              <button id="create-user" class="team-tool team-tool-primary" type="button" aria-label="Cadastrar membro" title="Cadastrar membro">＋</button>
+              <button id="send-invites" class="team-tool" type="button" aria-label="Enviar convites por e-mail" title="Enviar convites por e-mail">✉</button>
+              <button id="reset-users" class="team-tool team-tool-warning" type="button" aria-label="Resetar cadastros e importar e-mails" title="Resetar cadastros e importar e-mails">⟳</button>
+              <button id="refresh-users" class="team-tool" type="button" aria-label="Atualizar cadastros" title="Atualizar cadastros">↻</button>
+              <button id="toggle-inactive-users" class="team-tool" type="button" aria-label="Mostrar desativados" aria-pressed="false" title="Mostrar desativados" hidden>◉</button>
+            </div>
           </div>
           <p class="hint">Desative um cadastro para removê-lo da escala e ocultá-lo da lista. O perfil e o repertório são preservados para reativação.</p>
           <p id="team-management-status" class="hint" role="status">Os cadastros serão carregados automaticamente.</p>

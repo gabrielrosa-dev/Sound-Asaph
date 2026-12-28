@@ -312,7 +312,7 @@ test("gestão unificada diferencia membros da escala e cadastros fora dela", () 
   assert.equal(list.children.length, 2);
   assert.equal(list.children[0].children[0].children[0].textContent, "Ana.Silva");
   assert.equal(list.children[0].children[1].textContent, "Na escala");
-  assert.equal(list.children[0].children[2].children[1].textContent, "Desativar cadastro");
+  assert.equal(list.children[0].children[2].children[1].textContent, "⊘");
   assert.equal(list.children[1].children[1].textContent, "Cadastro ativo · fora da escala");
   assert.equal(toggleInactive.textContent, "Mostrar desativados (1)");
   assert.equal(toggleInactive.attributes["aria-pressed"], "false");
@@ -320,7 +320,7 @@ test("gestão unificada diferencia membros da escala e cadastros fora dela", () 
   context.renderTeamManagement();
   assert.equal(list.children.length, 3);
   assert.equal(list.children[1].children[1].textContent, "Cadastro inativo");
-  assert.equal(list.children[1].children[2].children[1].textContent, "Reativar cadastro");
+  assert.equal(list.children[1].children[2].children[1].textContent, "✓");
   assert.equal(list.children[2].children[1].textContent, "Cadastro ativo · fora da escala");
   assert.equal(toggleInactive.textContent, "Ocultar desativados (1)");
   assert.equal(status.textContent, "3 cadastros carregados.");
