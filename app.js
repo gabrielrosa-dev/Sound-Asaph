@@ -2415,7 +2415,7 @@ function renderTeamManagement() {
   const toggleInactive = $("#toggle-inactive-users");
   toggleInactive.hidden = !adminUsersLoaded;
   const inactiveCount = adminUsers.filter(user => !user.active).length;
-  const toggleIcon = toggleInactive.querySelector("span");
+  const toggleIcon = toggleInactive.querySelector(".inactive-icon");
   const inactiveBadge = $("#inactive-users-count");
   if (toggleIcon) toggleIcon.textContent = showInactiveUsers ? "◉" : "◌";
   if (inactiveBadge) {
