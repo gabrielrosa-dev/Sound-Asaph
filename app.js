@@ -2511,8 +2511,8 @@ function openAdminUserEditor(user = null) {
   $("#admin-user-name").value = user?.profile.name || "";
   $("#admin-user-email").value = user?.profile.email || "";
   $("#admin-user-role").value = user?.profile.role || "member";
-  $("#admin-role-leader").disabled = false;
-  $("#admin-user-role").disabled = !user || profile?.role !== "admin";
+  $("#admin-role-leader").disabled = profile?.role !== "admin";
+  $("#admin-user-role").disabled = profile?.role !== "admin";
   $$("[name=admin-instrument]").forEach(input => { input.checked = !!user?.profile.instruments.includes(input.value); });
   $$("[name=admin-vocal]").forEach(input => { input.checked = !!user?.profile.vocals.includes(input.value); });
   $("#admin-user-error").textContent = "";
@@ -2537,7 +2537,7 @@ $("#admin-user-form").addEventListener("submit", async event => {
       const result = await postAdmin(adminUserBeingEdited ? {
         action: "adminUpdateUser", name: adminUserBeingEdited.name, expectedVersion: adminUserBeingEdited.version,
         profile: { ...adminUserBeingEdited.profile, name, email, role: $("#admin-user-role").value, instruments, vocals }
-      } : { action: "adminCreateUser", profile: { name, email, instruments, vocals } });
+      } : { action: "adminCreateUser", profile: { name, email, role: $("#admin-user-role").value, instruments, vocals } });
       if (profile?.id === result.user.profile.id) {
         profile = result.user.profile;
         persist(KEYS.profile, profile);

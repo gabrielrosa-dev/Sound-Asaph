@@ -106,6 +106,7 @@ test("perfil fixo mantém membro e não permite alteração de cargo no cadastro
   };
   const context = {
     $: selector => nodes[selector], profile: member, apiUrl: "https://example.test/exec",
+    adminUserBeingEdited: null,
     personalBusy: false, personalReadId: 0, instrumentPriority: ["Teclado"], vocalPriority: [],
     validProfile: value => !!value, validRegistrationName: () => true,
     personalName: value => value.toLowerCase(), fetchPersonalAccount: async () => account,

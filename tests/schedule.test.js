@@ -124,7 +124,7 @@ test("planilha vazia cria automaticamente o líder inicial Gabriel.Rosa", () => 
   assert.equal(api.getPersonal("Gabriel.Rosa").profile.name, "Gabriel.Rosa");
 });
 
-test("líder cria usuário completo com nome, e-mail, cargo e funções", () => {
+test("líder cria usuário completo como membro, sublíder ou líder", () => {
   const api = service();
   const leader = { name: "Gabriel.Rosa", id: "ui-admin", role: "admin", instruments: ["Guitarra"], vocals: ["Melodia"] };
   api.post({ action: "personalProfile", name: leader.name, profile: leader, createOnly: true, password: "test-secret" });
@@ -147,6 +147,21 @@ test("líder cria usuário completo com nome, e-mail, cargo e funções", () => 
   assert.equal(created.user.profile.role, "member");
   assert.deepEqual(created.user.profile.instruments, ["Violão"]);
   assert.deepEqual(created.user.profile.vocals, ["Melodia"]);
+  const subleaderToken = api.post({ action: "leaderLogin", name: leader.name, password: "test-secret" }).token;
+  const subleader = api.post({
+    action: "adminCreateUser",
+    actor: leader.name,
+    leaderToken: subleaderToken,
+    profile: { name: "Bia.Souza", email: "bia.souza@gmail.com", role: "subleader", instruments: ["Teclado"], vocals: [] }
+  });
+  assert.equal(subleader.user.profile.role, "subleader");
+  const subprofile = api.post({
+    action: "adminCreateUser",
+    actor: leader.name,
+    leaderToken: subleaderToken,
+    profile: { name: "Caio.Lima", email: "caio.lima@gmail.com", role: "admin", instruments: ["Baixo"], vocals: [] }
+  });
+  assert.equal(subprofile.user.profile.role, "admin");
 });
 
 test("líder envia convites somente aos e-mails informados", () => {

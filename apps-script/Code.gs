@@ -1178,8 +1178,9 @@ function createAdminUser_(body) {
   var key = personalName_(body.profile.name);
   if (accounts.some(function (account) { return account.name === key; })) throw new Error("Já existe um cadastro ou repertório com esse nome.");
   if (accounts.length >= 1000) throw new Error("Limite de repertórios pessoais atingido.");
-  var requestedRole = body.profile.role === "admin" ? "admin" : "member";
+  var requestedRole = ["member", "subleader", "admin"].indexOf(body.profile.role) >= 0 ? body.profile.role : "member";
   if (requestedRole === "admin") requireLeader_(requireManager_(body), body.leaderToken);
+  if (requestedRole === "subleader") requireManager_(body);
   var profile = cleanPersonalProfile_({ id: Utilities.getUuid(), name: body.profile.name, role: requestedRole,
     instruments: body.profile.instruments, vocals: body.profile.vocals, email: body.profile.email }, key);
   var account = { name: key, version: 1, profile: profile, active: true, repertoires: {} };
