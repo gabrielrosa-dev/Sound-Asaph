@@ -89,6 +89,18 @@ test("Apps Script declara suporte a papéis fixos", () => {
   assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true });
 });
 
+test("planilha vazia cria automaticamente o líder inicial Gabriel.Rosa", () => {
+  const api = service();
+  api.setProperty("LEADER_NAME", "Gabriel.Rosa");
+  api.setProperty("LEADER_ID", "ui-admin");
+  const account = api.getPersonal("Gabriel.Rosa");
+  assert.equal(account.profile.role, "admin");
+  assert.equal(account.profile.id, "ui-admin");
+  assert.deepEqual(account.profile.instruments, ["Guitarra", "Violão"]);
+  assert.deepEqual(account.profile.vocals, ["Melodia"]);
+  assert.equal(api.getPersonal("Gabriel.Rosa").profile.name, "Gabriel.Rosa");
+});
+
 test("líder envia convites somente aos e-mails informados", () => {
   const api = service();
   const leader = { name: "Gabriel.Rosa", id: "ui-admin", role: "admin", instruments: ["Teclado"], vocals: [] };

@@ -701,7 +701,31 @@ function readPersonalAccounts_() {
   }
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) {
-    if (uniqueLeaderEnabled_()) throw new Error("LEADER_NAME deve indicar um cadastro de líder ativo existente.");
+    if (uniqueLeaderEnabled_()) {
+      var bootstrapName = properties.getProperty("LEADER_NAME");
+      if (bootstrapName && personalName_(bootstrapName) === personalName_("Gabriel.Rosa")) {
+        var bootstrapId = properties.getProperty("LEADER_ID") || "ui-admin";
+        var bootstrap = {
+          name: personalName_("Gabriel.Rosa"),
+          version: 1,
+          repertoires: {},
+          votingPromptMonths: [],
+          profile: {
+            id: bootstrapId,
+            name: "Gabriel.Rosa",
+            role: "admin",
+            instruments: ["Guitarra", "Violão"],
+            vocals: ["Melodia"]
+          },
+          active: true,
+          email: ""
+        };
+        properties.setProperty("LEADER_ID", bootstrapId);
+        writePersonalAccounts_([bootstrap], sheet);
+        return [bootstrap];
+      }
+      throw new Error("LEADER_NAME deve indicar um cadastro de líder ativo existente.");
+    }
     return [];
   }
   var accounts = sheet.getRange(2, 1, lastRow - 1, USERS_SHEET_HEADERS.length).getValues()
