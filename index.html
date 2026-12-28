@@ -134,7 +134,7 @@
               <button id="send-invites" class="team-tool" type="button" aria-label="Enviar convites por e-mail" title="Enviar convites por e-mail">✉</button>
               <button id="reset-users" class="team-tool team-tool-warning" type="button" aria-label="Resetar cadastros e importar e-mails" title="Resetar cadastros e importar e-mails">⟳</button>
               <button id="refresh-users" class="team-tool" type="button" aria-label="Atualizar cadastros" title="Atualizar cadastros">↻</button>
-              <button id="toggle-inactive-users" class="team-tool" type="button" aria-label="Mostrar desativados" aria-pressed="false" title="Mostrar desativados" hidden>◉</button>
+              <button id="toggle-inactive-users" class="team-tool team-tool-inactive" type="button" aria-label="Mostrar desativados" aria-pressed="false" title="Mostrar desativados" hidden><span aria-hidden="true">◉</span><b id="inactive-users-count" aria-hidden="true" hidden>0</b></button>
             </div>
           </div>
           <p class="hint">Desative um cadastro para removê-lo da escala e ocultá-lo da lista. O perfil e o repertório são preservados para reativação.</p>

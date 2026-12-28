@@ -305,6 +305,7 @@ test("gestão unificada diferencia membros da escala e cadastros fora dela", () 
   const list = node("div");
   const status = node("p");
   const toggleInactive = node("button");
+  toggleInactive.querySelector = () => null;
   vm.createContext(context);
   vm.runInContext(functionSource("renderTeamManagement"), context);
   context.renderTeamManagement();
@@ -314,7 +315,7 @@ test("gestão unificada diferencia membros da escala e cadastros fora dela", () 
   assert.equal(list.children[0].children[1].textContent, "Na escala");
   assert.equal(list.children[0].children[2].children[1].textContent, "⊘");
   assert.equal(list.children[1].children[1].textContent, "Cadastro ativo · fora da escala");
-  assert.equal(toggleInactive.textContent, "Mostrar desativados (1)");
+  assert.equal(toggleInactive.attributes["aria-label"], "Mostrar desativados (1)");
   assert.equal(toggleInactive.attributes["aria-pressed"], "false");
   context.showInactiveUsers = true;
   context.renderTeamManagement();
@@ -322,7 +323,7 @@ test("gestão unificada diferencia membros da escala e cadastros fora dela", () 
   assert.equal(list.children[1].children[1].textContent, "Cadastro inativo");
   assert.equal(list.children[1].children[2].children[1].textContent, "✓");
   assert.equal(list.children[2].children[1].textContent, "Cadastro ativo · fora da escala");
-  assert.equal(toggleInactive.textContent, "Ocultar desativados (1)");
+  assert.equal(toggleInactive.attributes["aria-label"], "Ocultar desativados");
   assert.equal(status.textContent, "3 cadastros carregados.");
 });
 

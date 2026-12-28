@@ -2375,7 +2375,16 @@ function renderTeamManagement() {
   $("#team-management-status").textContent = adminUsersMessage;
   const toggleInactive = $("#toggle-inactive-users");
   toggleInactive.hidden = !adminUsersLoaded;
-  toggleInactive.textContent = `${showInactiveUsers ? "Ocultar" : "Mostrar"} desativados (${adminUsers.filter(user => !user.active).length})`;
+  const inactiveCount = adminUsers.filter(user => !user.active).length;
+  const toggleIcon = toggleInactive.querySelector("span");
+  const inactiveBadge = $("#inactive-users-count");
+  if (toggleIcon) toggleIcon.textContent = showInactiveUsers ? "◉" : "◌";
+  if (inactiveBadge) {
+    inactiveBadge.textContent = String(inactiveCount);
+    inactiveBadge.hidden = inactiveCount === 0;
+  }
+  toggleInactive.title = showInactiveUsers ? "Ocultar desativados" : `Mostrar desativados (${inactiveCount})`;
+  toggleInactive.setAttribute("aria-label", toggleInactive.title);
   toggleInactive.setAttribute("aria-pressed", String(showInactiveUsers));
   const listedMembers = new Set(adminUsersLoaded ? adminUsers.map(user => user.profile.id) : []);
   const entries = adminUsersLoaded ? adminUsers.filter(user => user.active || showInactiveUsers).map(user => {

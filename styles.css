@@ -413,6 +413,20 @@ button.is-loading:disabled { opacity: .8; }
     grid-column: 2;
     grid-row: 1 / span 2;
   }
+  .team-management-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .team-toolbar {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .team-tool {
+    flex: 0 0 42px;
+  }
+  .team-management-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
@@ -435,6 +449,33 @@ button.is-loading:disabled { opacity: .8; }
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+.team-tool-inactive {
+  position: relative;
+  overflow: visible;
+}
+.team-tool-inactive span {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+.team-tool-inactive b {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  background: var(--error);
+  color: #fff;
+  font-size: .68rem;
+  line-height: 1;
+  box-shadow: 0 4px 10px #b3425030;
 }
 .team-tool,
 .team-icon-action {
