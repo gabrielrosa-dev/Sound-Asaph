@@ -2492,7 +2492,7 @@ $("#create-user").addEventListener("click", () => openAdminUserEditor());
 $("#send-invites").addEventListener("click", () => {
   if (!isManager() || profile.role !== "admin") { notify("Somente o líder pode enviar convites.", "warning"); return; }
   $("#send-invites-error").textContent = "";
-  if (!$("#send-invites-emails").value) $("#send-invites-emails").value = [
+  $("#send-invites-emails").value = [
     "gabriel030203.GB@gmail.com",
     "danisalles622@gmail.com",
     "gabriellouvor03@gmail.com",
@@ -2520,7 +2520,7 @@ $("#send-invites-form").addEventListener("submit", async event => {
 $("#reset-users").addEventListener("click", () => {
   if (!isManager() || profile.role !== "admin") { notify("Somente o líder pode resetar os cadastros.", "warning"); return; }
   $("#reset-users-error").textContent = "";
-  if (!$("#reset-users-emails").value) $("#reset-users-emails").value = [
+  $("#reset-users-emails").value = [
     "gabriel030203.GB@gmail.com",
     "danisalles622@gmail.com",
     "gabriellouvor03@gmail.com",
