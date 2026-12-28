@@ -9,10 +9,10 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=73">
+  <link rel="stylesheet" href="styles.css?v=74">
   <script src="config.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="app.js?v=73" defer></script>
+  <script src="app.js?v=74" defer></script>
   <title>Sound-Asaph</title>
 </head>
 <body>
@@ -162,6 +162,7 @@
       <p class="eyebrow">ACESSO DO LOUVOR</p>
       <h2 id="google-login-title">Entre com sua conta Google</h2>
       <p class="hint">Confirme seu e-mail pelo Google. Membros não precisam de senha adicional; líderes e sublíderes usam a senha administrativa.</p>
+      <p class="hint">Se disponível, sua foto do Google poderá ser usada no perfil e em escalas e consultada por quem tiver acesso ao serviço.</p>
       <div id="google-login-button"></div>
       <p id="google-login-error" class="error" role="alert"></p>
       <label><input id="keep-google-login" type="checkbox" checked> Manter acesso neste aparelho</label>
@@ -256,6 +257,7 @@
       <label id="profile-role-field" hidden>Tipo de perfil<select id="profile-role"><option value="member">Membro</option><option value="admin">Líder</option></select></label>
       <label>E-mail Google<input id="profile-email" type="email" autocomplete="email" placeholder="nome@gmail.com"></label>
       <div id="google-signin-button"></div>
+      <p class="hint">Se a confirmação de segurança expirar, use o botão do Google novamente. Isso não altera o e-mail vinculado.</p>
       <label id="profile-create-new-label" hidden><input id="profile-create-new" type="checkbox"> Criar outro cadastro neste aparelho, sem alterar o cadastro atual</label>
       <p class="hint">Alterar cargos ou acessar como líder ou sublíder exige a senha administrativa.</p>
       <fieldset><legend>Instrumentos <span class="hint">(opcional; escolha quantos precisar)</span></legend>

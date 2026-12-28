@@ -41,13 +41,16 @@ test("login Google abre cadastro novo e exige senha apenas para liderança", asy
   let failPassword = false;
   const context = {
     $: node, $$: () => [], URL, googleClientId: "client", apiUrl: "https://example.test/exec",
-    googleCredential: "", googleLoginBusy: false, pendingGoogleRegistration: false, profile: null,
+    googleCredential: "", googleLoginBusy: false, pendingGoogleRegistration: false, pendingProfilePhoto: null, profile: null,
     instrumentPriority: [], vocalPriority: [], KEYS: { keepGoogleSession: "keep" },
     google: { accounts: { id: { initialize: options => { callback = options.callback; }, renderButton() {} } } },
     fetchPersonal: async (url, options) => ({
       ok: true, json: async () => options?.method === "POST" ? { email: "novo@example.com", name: "Novo Usuario", account } : { googleRegistration: true }
     }),
-    persist() {}, persistGoogleSession() {}, renderPriorities() {}, resetProfilePhotoEditor() {}, notify() {},
+    persist() {}, persistGoogleSession() {}, rememberGoogleCredential() {}, renderPriorities() {}, resetProfilePhotoEditor() {},
+    renderProfileAvatar() {}, applyProfile() {}, notify() {},
+    importLeadershipGooglePhoto: async value => value,
+    sessionStorage: { removeItem() {} }, googleCredentialExpiresAt: 0,
     validProfile: value => !!value, validPersonal: () => true,
     leaderCredentials: async () => { passwordCalls++; if (failPassword) throw new Error("Senha incorreta."); },
     activatePersonalAccount: async value => { activated = value; }
@@ -85,6 +88,10 @@ test("login Google abre cadastro novo e exige senha apenas para liderança", asy
   assert.equal(activated, null);
   assert.equal(node("#profile-dialog").open, true);
   assert.equal(node("#profile-email").value, "novo@example.com");
+  account = { profile: { id: "outra", name: "Outra.Pessoa", email: "novo@example.com", role: "member" } };
+  await callback({ credential: "different-token" });
+  assert.match(node("#profile-error").textContent, /não corresponde/i);
+  assert.equal(activated, null);
 });
 
 test("acesso não mantido usa armazenamento de sessão para perfil e liderança", () => {
@@ -107,6 +114,42 @@ test("acesso não mantido usa armazenamento de sessão para perfil e liderança"
   context.sessionStorage = store();
   assert.equal(context.readStored("profile", null), null);
   assert.equal(context.readStored("sound-asaph-leader-session:leader", ""), "");
+});
+
+test("confirmação Google é restaurada apenas para o mesmo perfil e enquanto válida", () => {
+  const data = new Map();
+  const sessionStorage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) };
+  const context = { sessionStorage, console, KEYS: { googleCredential: "credential" }, apiUrl: "https://example.test/exec",
+    googleCredential: "token-de-teste", googleCredentialExpiresAt: 0, notify() {} };
+  vm.createContext(context);
+  vm.runInContext([extract("restoreGoogleCredential"), extract("rememberGoogleCredential")].join("\n"), context);
+  const account = { profile: { id: "p1", email: "nome@example.com" } };
+  context.rememberGoogleCredential(account, "nome@example.com", Math.floor(Date.now() / 1000) + 3600);
+  assert.equal(context.restoreGoogleCredential(account.profile), "token-de-teste");
+  assert.equal(context.restoreGoogleCredential({ id: "p2", email: "nome@example.com" }), "");
+  context.rememberGoogleCredential(account, "nome@example.com", Math.floor(Date.now() / 1000) - 1);
+  assert.equal(context.restoreGoogleCredential(account.profile), "");
+});
+
+test("importação da foto da liderança envia a autorização administrativa", async () => {
+  const found = source.match(/async function importLeadershipGooglePhoto\(verified\) \{[\s\S]*?\n\}/);
+  assert.ok(found);
+  const account = { profile: { id: "lider", name: "Lider.Teste", role: "admin" } };
+  let sent;
+  const context = {
+    apiUrl: "https://example.test/exec", googleCredential: "google-token",
+    leaderCredentials: async () => ({ leaderToken: "leader-token" }),
+    validProfile: () => true, validPersonal: () => true,
+    fetchPersonal: async (url, options) => {
+      sent = JSON.parse(options.body);
+      return { ok: true, json: async () => ({ email: "lider@example.com", account, needsPhotoImport: false }) };
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(found[0], context);
+  await context.importLeadershipGooglePhoto({ email: "lider@example.com", account, needsPhotoImport: true });
+  assert.equal(sent.leaderToken, "leader-token");
+  assert.equal(sent.idToken, "google-token");
 });
 
 test("cópias pessoais usam o nome e a origem, validando data, perfil e ajustes", () => {
@@ -194,6 +237,7 @@ test("perfil fixo mantém membro e não permite alteração de cargo no cadastro
     $: selector => nodes[selector], profile: member, apiUrl: "https://example.test/exec",
     adminUserBeingEdited: null,
     personalBusy: false, personalReadId: 0, pendingGoogleRegistration: false, profilePhotoLoading: false, pendingProfilePhoto: null,
+    googleCredentialExpiresAt: 0,
     instrumentPriority: ["Teclado"], vocalPriority: [],
     validProfile: value => !!value, validRegistrationName: () => true,
     personalName: value => value.toLowerCase(), fetchPersonalAccount: async () => account,

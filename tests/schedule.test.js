@@ -10,6 +10,9 @@ const crypto = require("node:crypto");
 function service(initialFiles = {}, initialSheetRows = []) {
   const contents = new Map();
   let failScheduleWrite = false;
+  let googlePicture = "";
+  let photoStatus = 200;
+  let photoFetches = 0;
   Object.entries(initialFiles).forEach(([name, value]) => contents.set(name, value));
   const folder = {
     getFilesByName: name => ({ hasNext: () => contents.has(name), next: () => ({
@@ -66,7 +69,7 @@ function service(initialFiles = {}, initialSheetRows = []) {
       setProperty: (key, value) => properties.set(key, value)
     }) },
     GmailApp: { sendEmail: (recipient, subject, body, options) => contents.set(`invite:${recipient}`, { subject, body, options }) },
-    UrlFetchApp: { fetch: () => ({
+    UrlFetchApp: { fetch: url => url.startsWith("https://oauth2.googleapis.com/") ? ({
       getResponseCode: () => 200,
       getContentText: () => JSON.stringify({
         aud: properties.get("GOOGLE_CLIENT_ID") || "test-client",
@@ -74,14 +77,20 @@ function service(initialFiles = {}, initialSheetRows = []) {
         iss: "accounts.google.com",
         email: "novo.usuario@gmail.com",
         name: "Novo Usuario",
-        sub: "google-id-1"
+        sub: "google-id-1",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        picture: googlePicture
       })
+    }) : (photoFetches++, {
+      getResponseCode: () => photoStatus,
+      getBlob: () => ({ getContentType: () => "image/jpeg", getBytes: () => Buffer.from([255, 216, 255, 217]) })
     }) },
     DriveApp: { getFolderById: () => folder },
     SpreadsheetApp: { openById: () => spreadsheet, flush: () => {} },
     Utilities: { formatDate: () => "2026-12-01", getUuid: () => crypto.randomUUID(),
       computeHmacSha256Signature: (value, key) => crypto.createHmac("sha256", key).update(value).digest(),
-      base64EncodeWebSafe: bytes => Buffer.from(bytes).toString("base64url") },
+      base64EncodeWebSafe: bytes => Buffer.from(bytes).toString("base64url"),
+      base64Encode: bytes => Buffer.from(bytes).toString("base64") },
     ContentService: { MimeType: { JSON: "json" }, createTextOutput: value => ({ setMimeType: () => value }) },
     MimeType: { PLAIN_TEXT: "text" }
   };
@@ -93,7 +102,9 @@ function service(initialFiles = {}, initialSheetRows = []) {
     getPersonal: name => JSON.parse(context.doGet({ parameter: { action: "personalRepertoire", name } })),
     getUsersSheet: () => sheetRows.map(row => [...row]),
     getLegacy: name => contents.get(name), setProperty: (key, value) => properties.set(key, value),
-    failNextScheduleWrite: () => { failScheduleWrite = true; } };
+    failNextScheduleWrite: () => { failScheduleWrite = true; },
+    setGooglePicture: value => { googlePicture = value; }, setPhotoStatus: value => { photoStatus = value; },
+    getPhotoFetches: () => photoFetches };
 }
 
 test("Apps Script declara suporte a papéis fixos", () => {
@@ -153,6 +164,67 @@ test("foto sincroniza, é preservada por clientes antigos e pode ser removida", 
   assert.deepEqual(api.post({ action: "schedulePhotos", memberIds: [member.id] }).photos, {});
   assert.match(api.post({ action: "personalProfile", name: member.name, profile: { ...legacy, photo: "data:image/svg+xml;base64,AAAA" },
     createOnly: false, expectedVersion: removed.version }).error, /foto/i);
+});
+
+test("foto Google é importada sem sobrescrever escolha nem restaurar foto removida", () => {
+  const api = service();
+  api.setGooglePicture("https://lh3.googleusercontent.com/a/foto=s96-c");
+  const response = api.post({ action: "googleRegister", idToken: "token",
+    profile: { name: "Novo.Usuario", instruments: [], vocals: [] } });
+  const googlePhoto = "data:image/jpeg;base64,/9j/2Q==";
+  assert.equal(response.account.profile.photo, googlePhoto);
+  assert.equal(api.getPersonal("Novo.Usuario").profile.photo, googlePhoto);
+  assert.equal(api.post({ action: "schedulePhotos", memberIds: [response.account.profile.id] }).photos[response.account.profile.id], googlePhoto);
+  assert.equal(api.getPhotoFetches(), 1);
+  const customPhoto = "data:image/jpeg;base64,QUJD";
+  const changed = api.post({ action: "personalProfile", name: "Novo.Usuario", googleIdToken: "token",
+    profile: { ...response.account.profile, photo: customPhoto }, expectedVersion: response.account.version });
+  assert.equal(changed.profile.photo, customPhoto);
+  assert.equal(api.post({ action: "googleLogin", idToken: "token" }).account.profile.photo, customPhoto);
+  assert.equal(api.getPhotoFetches(), 1);
+  const removed = api.post({ action: "personalProfile", name: "Novo.Usuario", googleIdToken: "token",
+    profile: { ...changed.profile, photo: "" }, expectedVersion: changed.version });
+  assert.equal(removed.profile.photoRemoved, true);
+  const login = api.post({ action: "googleLogin", idToken: "token" });
+  assert.equal(login.account.profile.photo, "");
+  assert.equal(login.account.profile.photoRemoved, true);
+  assert.equal(api.getPhotoFetches(), 1);
+});
+
+test("falha de importação da foto não impede login nem requisita endereços externos", () => {
+  const api = service();
+  api.setGooglePicture("https://example.test/nao-permitido");
+  const registered = api.post({ action: "googleRegister", idToken: "token",
+    profile: { name: "Novo.Usuario", instruments: [], vocals: [] } });
+  assert.equal(registered.account.profile.name, "Novo.Usuario");
+  assert.match(registered.photoWarning, /não foi possível importar/i);
+  assert.equal(api.getPhotoFetches(), 0);
+  api.setGooglePicture("https://lh3.googleusercontent.com/a/foto=s96-c");
+  api.setPhotoStatus(503);
+  const login = api.post({ action: "googleLogin", idToken: "token" });
+  assert.equal(login.account.profile.name, "Novo.Usuario");
+  assert.match(login.photoWarning, /não foi possível importar/i);
+  assert.equal(api.getPhotoFetches(), 1);
+});
+
+test("foto Google de líder exige autenticação administrativa antes de alterar o perfil", () => {
+  const api = service();
+  const leader = { id: "leader", name: "Lider.Teste", role: "admin", instruments: ["Teclado"], vocals: [],
+    email: "novo.usuario@gmail.com" };
+  const created = api.post({ action: "personalProfile", name: leader.name, profile: leader,
+    createOnly: true, password: "test-secret", googleIdToken: "token" });
+  assert.equal(created.profile.role, "admin");
+  api.setProperty("LEADER_NAME", leader.name);
+  api.setGooglePicture("https://lh3.googleusercontent.com/a/foto=s96-c");
+  const pending = api.post({ action: "googleLogin", idToken: "token" });
+  assert.equal(pending.needsPhotoImport, true);
+  assert.equal(api.getPhotoFetches(), 0);
+  assert.match(api.post({ action: "googleLogin", idToken: "token", leaderToken: "invalid" }).error, /acesso exclusivo/i);
+  const token = api.post({ action: "leaderLogin", name: leader.name, password: "test-secret" }).token;
+  const complete = api.post({ action: "googleLogin", idToken: "token", leaderToken: token });
+  assert.equal(complete.account.profile.photo, "data:image/jpeg;base64,/9j/2Q==");
+  assert.equal(complete.needsPhotoImport, false);
+  assert.equal(api.getPersonal(leader.name).profile.photo, complete.account.profile.photo);
 });
 
 test("migração de fotos não sobrescreve coluna ocupada da planilha", () => {

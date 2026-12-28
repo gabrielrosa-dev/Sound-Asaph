@@ -68,12 +68,28 @@ function verifyGoogleLogin_(idToken) {
   var clientId = PropertiesService.getScriptProperties().getProperty("GOOGLE_CLIENT_ID");
   if (!clientId) throw new Error("Configure GOOGLE_CLIENT_ID nas propriedades do script.");
   var response = UrlFetchApp.fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken), { muteHttpExceptions: true });
-  if (response.getResponseCode() !== 200) throw new Error("Não foi possível verificar o login do Google.");
+  if (response.getResponseCode() !== 200) throw new Error("A confirmação do Google expirou ou não pôde ser verificada. Confirme a conta novamente.");
   var payload = JSON.parse(response.getContentText());
   if (payload.aud !== clientId) throw new Error("Login do Google configurado para outro aplicativo.");
   if (payload.email_verified !== true && payload.email_verified !== "true") throw new Error("O e-mail do Google não foi verificado.");
   if (["accounts.google.com", "https://accounts.google.com"].indexOf(payload.iss) < 0) throw new Error("Emissor do login inválido.");
-  return { email: String(payload.email).toLowerCase(), name: payload.name ? String(payload.name) : "", googleId: String(payload.sub || "") };
+  return { email: String(payload.email).toLowerCase(), name: payload.name ? String(payload.name) : "",
+    googleId: String(payload.sub || ""), picture: typeof payload.picture === "string" ? payload.picture : "",
+    expiresAt: Number(payload.exp) || 0 };
+}
+
+function googleProfilePhoto_(picture) {
+  if (!picture) return "";
+  if (!/^https:\/\/lh[3-6]\.googleusercontent\.com\/[^\s?#]+$/.test(picture)) throw new Error("Endereço da foto do Google inválido.");
+  var url = /=s\d+(?:-c)?$/.test(picture) ? picture.replace(/=s\d+(?:-c)?$/, "=s96-c") : picture + "=s96-c";
+  var response = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: false });
+  if (response.getResponseCode() !== 200) throw new Error("Não foi possível obter a foto do Google.");
+  var blob = response.getBlob();
+  var type = String(blob.getContentType()).toLowerCase().split(";")[0];
+  if (["image/jpeg", "image/png", "image/webp"].indexOf(type) < 0) throw new Error("Formato da foto do Google não suportado.");
+  var photo = "data:" + type + ";base64," + Utilities.base64Encode(blob.getBytes());
+  if (photo.length > 16000) throw new Error("A foto do Google é grande demais.");
+  return photo;
 }
 
 function doPost(event) {
@@ -89,6 +105,7 @@ function doPost(event) {
         var email = item.email || (item.profile && item.profile.email) || "";
         return email.toLowerCase() === googleAccount.email;
       });
+      var photoWarning = "";
       if (account && !account.active) throw new Error("Cadastro desativado. Peça à liderança para reativá-lo.");
       if (body.action === "googleRegister") {
         if (account && account.profile) throw new Error("Este e-mail já possui cadastro. Entre novamente.");
@@ -100,7 +117,7 @@ function doPost(event) {
         var profile = cleanPersonalProfile_({
           id: Utilities.getUuid(), name: body.profile.name, role: "member",
           instruments: body.profile.instruments, vocals: body.profile.vocals, email: googleAccount.email,
-          photo: body.profile.photo
+          photo: body.profile.photo, photoRemoved: body.profile.photo === ""
         }, nameKey);
         if (!account) {
           if (accounts.length >= 1000) throw new Error("Limite de repertórios pessoais atingido.");
@@ -111,12 +128,30 @@ function doPost(event) {
         account.profile = profile;
         account.email = googleAccount.email;
         account.version++;
-        writePersonalAccounts_(accounts);
       }
+      var needsPhotoImport = !!(account && account.profile && !account.profile.photo && !account.profile.photoRemoved &&
+        googleAccount.picture && ["admin", "subleader"].indexOf(account.profile.role) >= 0 && !body.leaderToken);
+      if (account && account.profile && !account.profile.photo && !account.profile.photoRemoved && !needsPhotoImport) {
+        if (googleAccount.picture && ["admin", "subleader"].indexOf(account.profile.role) >= 0) requireManagerToken_(account, body.leaderToken);
+        try {
+          var googlePhoto = googleProfilePhoto_(googleAccount.picture);
+          if (googlePhoto) {
+            account.profile.photo = googlePhoto;
+            if (body.action !== "googleRegister") account.version++;
+          } else photoWarning = "O Google não forneceu uma foto. Você pode enviar uma no perfil.";
+        } catch (photoError) {
+          photoWarning = "Não foi possível importar a foto do Google. Você pode enviar uma no perfil.";
+          console.error(photoWarning);
+        }
+      }
+      if (body.action === "googleRegister" || (account && account.profile && googlePhoto)) writePersonalAccounts_(accounts);
       return respond_({
         email: googleAccount.email,
         name: googleAccount.name,
-        account: account || null
+        account: account || null,
+        expiresAt: googleAccount.expiresAt,
+        photoWarning: photoWarning,
+        needsPhotoImport: needsPhotoImport
       });
     }
     if (body.action === "schedulePhotos") {
@@ -781,7 +816,8 @@ function readPersonalAccounts_() {
           instruments: JSON.parse(String(row[4] || "[]")),
           vocals: JSON.parse(String(row[5] || "[]")),
           email: String(row[10] || "").trim().toLowerCase(),
-          photo: String(row[11] || "")
+          photo: row[11] === "REMOVIDA" ? "" : String(row[11] || ""),
+          photoRemoved: row[11] === "REMOVIDA"
         } : null,
         active: row[8] !== false
       };
@@ -842,11 +878,12 @@ function cleanPersonalProfile_(profile, key) {
   if (email) result.email = email;
   if (profile.photo !== undefined) {
     if (typeof profile.photo !== "string" || (profile.photo &&
-        (profile.photo.length > 16000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(profile.photo)))) {
+        (profile.photo.length > 16000 || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(profile.photo)))) {
       throw new Error("Foto de perfil inválida ou muito grande.");
     }
     if (profile.photo) result.photo = profile.photo;
   }
+  if (profile.photoRemoved === true && !result.photo) result.photoRemoved = true;
   return result;
 }
 function updatePersonalRepertoire_(body) {
@@ -898,7 +935,11 @@ function updatePersonalRepertoire_(body) {
     if (body.createOnly && account.profile) return account;
     if (!body.createOnly && body.expectedVersion !== account.version) throw new Error("O perfil mudou em outro aparelho. Atualize e tente novamente.");
     var nextProfile = cleanPersonalProfile_(body.profile, key);
-    if (body.profile.photo === undefined && account.profile && account.profile.photo) nextProfile.photo = account.profile.photo;
+    if (body.profile.photo === undefined && account.profile) {
+      if (account.profile.photo) nextProfile.photo = account.profile.photo;
+      if (account.profile.photoRemoved) nextProfile.photoRemoved = true;
+    } else if (body.profile.photo === "") nextProfile.photoRemoved = true;
+    else delete nextProfile.photoRemoved;
     if (nextProfile.email) {
       var googleAccount = verifyGoogleLogin_(body.googleIdToken);
       if (googleAccount.email !== nextProfile.email) throw new Error("O e-mail informado não corresponde ao login do Google.");
@@ -999,7 +1040,8 @@ function writePersonalAccounts_(accounts, sheet) {
       profile ? profile.role : "", JSON.stringify(profile ? profile.instruments : []),
       JSON.stringify(profile ? profile.vocals : []), profile ? profile.id : "",
       JSON.stringify(account.repertoires || {}), account.active !== false, JSON.stringify(account.votingPromptMonths || []),
-      profile && profile.email ? profile.email : (account.email || ""), profile && profile.photo ? profile.photo : ""];
+      profile && profile.email ? profile.email : (account.email || ""),
+      profile && profile.photo ? profile.photo : (profile && profile.photoRemoved ? "REMOVIDA" : "")];
   });
   var previousLastRow = sheet.getLastRow();
   if (rows.length) sheet.getRange(2, 1, rows.length, USERS_SHEET_HEADERS.length).setValues(rows);
@@ -1034,7 +1076,9 @@ function renamePersonalAccount_(body) {
     instruments: body.profile && body.profile.instruments,
     vocals: body.profile && body.profile.vocals,
     email: body.profile && body.profile.email,
-    photo: body.profile && body.profile.photo !== undefined ? body.profile.photo : currentProfile.photo
+    photo: body.profile && body.profile.photo !== undefined ? body.profile.photo : currentProfile.photo,
+    photoRemoved: body.profile && body.profile.photo === "" ? true :
+      (body.profile && body.profile.photo ? false : currentProfile.photoRemoved)
   }, newKey);
   var schedule = readSchedule_();
   var memberIndex = schedule.members.findIndex(function (member) { return member.id === profile.id; });
@@ -1086,7 +1130,7 @@ function manageAdminUser_(body) {
       instruments: body.profile.instruments,
       vocals: body.profile.vocals,
       email: body.profile.email,
-      photo: account.profile.photo
+      photo: account.profile.photo, photoRemoved: account.profile.photoRemoved
     }, newKey);
     var memberIndex = schedule.members.findIndex(function (member) { return member.id === profile.id; });
     if (memberIndex >= 0) {
@@ -1186,7 +1230,7 @@ function resetAccountsAndImportEmails_(body) {
     instruments: leader.profile.instruments,
     vocals: leader.profile.vocals,
     email: leader.profile.email,
-    photo: leader.profile.photo
+    photo: leader.profile.photo, photoRemoved: leader.profile.photoRemoved
   }, leader.name);
   leader.repertoires = {};
   leader.votingPromptMonths = [];
