@@ -47,6 +47,13 @@ body.stage {
 .brand-icon { width: 42px; height: 42px; margin-right: 10px; border-radius: 14px; }
 .top-actions { gap: 8px; }
 .profile-button { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-photo-editor { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.profile-photo-editor > div:last-child { flex: 1 1 220px; min-width: 0; display: grid; gap: 8px; }
+.profile-photo-editor input { max-width: 100%; }
+.profile-photo-editor button { justify-self: start; }
+.profile-avatar { display: grid; place-items: center; flex: 0 0 80px; width: 80px; height: 80px; border-radius: 50%; overflow: hidden; background: var(--soft); color: var(--accent); font-size: 1.4rem; font-weight: 800; }
+.profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.profile-button-photo { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; vertical-align: middle; margin-right: 6px; }
 .page { max-width: 1200px; padding: 40px 24px 80px; }
 .page-heading { margin: 0 0 28px; align-items: end; gap: 20px; }
 .page-heading h1 { font-size: clamp(2rem, 4vw, 2.8rem); }

@@ -74,6 +74,34 @@ function fixture(availability = {}) {
   return context;
 }
 
+test("imagem da escala inclui fotos e não corta as últimas datas", async () => {
+  const found = source.match(/async function exportScheduleImage\(month\) \{[\s\S]*?\n\}/);
+  assert.ok(found);
+  const calls = [];
+  const drawing = {
+    measureText: text => ({ width: text.length * 12 }), fillText: text => calls.push(["text", text]),
+    drawImage: () => calls.push(["photo"]), createLinearGradient: () => ({ addColorStop() {} }),
+    fillRect() {}, save() {}, restore() {}, beginPath() {}, arc() {}, clip() {}
+  };
+  const canvas = { width: 0, height: 0, getContext: () => drawing, toBlob: callback => callback({}) };
+  const dates = ["2026-12-06", "2026-12-13", "2026-12-20", "2026-12-27"];
+  const day = { morning: [], evening: Array.from({ length: 8 }, () => ({ memberId: "ana", instrument: "Violão", vocal: "" })) };
+  const context = {
+    schedule: { periods: { "2026-12": { locked: true } }, members: [{ id: "ana", name: "Ana.Silva" }],
+      occupations: Object.fromEntries(dates.map(date => [date, day])), sharedSongs: {} },
+    songs: [], scheduleDates: () => dates, sessionEnabled: (date, session) => session === "evening",
+    loadSchedulePhotos: async () => new Map([["ana", {}]]), profileInitials: () => "AS",
+    document: { createElement: tag => tag === "canvas" ? canvas : { click() {} } },
+    URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} }, setTimeout() {}, notify() {}
+  };
+  vm.createContext(context);
+  vm.runInContext([functionSource("wrapCanvasText"), found[0]].join("\n"), context);
+  await context.exportScheduleImage("2026-12");
+  assert.ok(canvas.height > 1350);
+  assert.equal(calls.filter(item => item[0] === "photo").length, 32);
+  assert.ok(calls.some(item => item[0] === "text" && item[1].includes("27/12")));
+});
+
 test("prévia distribui só datas futuras e não escala a mesma pessoa duas vezes por data", () => {
   const context = fixture({
     ana: ["2026-12-20", "2026-12-24"],

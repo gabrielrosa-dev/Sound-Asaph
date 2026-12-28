@@ -21,6 +21,9 @@ test("perfil membro criado pelo Google pode acessar sem instrumentos ou vocais",
     id: "google-member", name: "Novo.Usuario", role: "member", instruments: [], vocals: [],
     email: "novo.usuario@gmail.com"
   }), true);
+  assert.equal(context.validProfile({
+    id: "member", name: "Novo.Usuario", role: "member", instruments: [], vocals: [], email: ""
+  }), true);
 });
 
 test("login Google abre cadastro novo e exige senha apenas para liderança", async () => {
@@ -38,13 +41,13 @@ test("login Google abre cadastro novo e exige senha apenas para liderança", asy
   let failPassword = false;
   const context = {
     $: node, $$: () => [], URL, googleClientId: "client", apiUrl: "https://example.test/exec",
-    googleCredential: "", googleLoginBusy: false, pendingGoogleRegistration: false,
+    googleCredential: "", googleLoginBusy: false, pendingGoogleRegistration: false, profile: null,
     instrumentPriority: [], vocalPriority: [], KEYS: { keepGoogleSession: "keep" },
     google: { accounts: { id: { initialize: options => { callback = options.callback; }, renderButton() {} } } },
     fetchPersonal: async (url, options) => ({
       ok: true, json: async () => options?.method === "POST" ? { email: "novo@example.com", name: "Novo Usuario", account } : { googleRegistration: true }
     }),
-    persist() {}, persistGoogleSession() {}, renderPriorities() {}, notify() {},
+    persist() {}, persistGoogleSession() {}, renderPriorities() {}, resetProfilePhotoEditor() {}, notify() {},
     validProfile: value => !!value, validPersonal: () => true,
     leaderCredentials: async () => { passwordCalls++; if (failPassword) throw new Error("Senha incorreta."); },
     activatePersonalAccount: async value => { activated = value; }
@@ -75,6 +78,13 @@ test("login Google abre cadastro novo e exige senha apenas para liderança", asy
     assert.equal(activated, account);
   }
   assert.equal(passwordCalls, 4);
+  context.profile = account.profile;
+  node("#profile-dialog").open = true;
+  activated = null;
+  await callback({ credential: "new-token" });
+  assert.equal(activated, null);
+  assert.equal(node("#profile-dialog").open, true);
+  assert.equal(node("#profile-email").value, "novo@example.com");
 });
 
 test("acesso não mantido usa armazenamento de sessão para perfil e liderança", () => {
@@ -183,7 +193,8 @@ test("perfil fixo mantém membro e não permite alteração de cargo no cadastro
   const context = {
     $: selector => nodes[selector], profile: member, apiUrl: "https://example.test/exec",
     adminUserBeingEdited: null,
-    personalBusy: false, personalReadId: 0, pendingGoogleRegistration: false, instrumentPriority: ["Teclado"], vocalPriority: [],
+    personalBusy: false, personalReadId: 0, pendingGoogleRegistration: false, profilePhotoLoading: false, pendingProfilePhoto: null,
+    instrumentPriority: ["Teclado"], vocalPriority: [],
     validProfile: value => !!value, validRegistrationName: () => true,
     personalName: value => value.toLowerCase(), fetchPersonalAccount: async () => account,
     ensureLeadershipConfigured: async () => {}, prompt: () => "",
@@ -203,6 +214,11 @@ test("perfil fixo mantém membro e não permite alteração de cargo no cadastro
   assert.equal(context.profile.role, "member");
   assert.equal(nodes["#profile-dialog"].closed, true);
   assert.equal(nodes["#profile-error"].textContent, "");
+  const leader = { ...member, id: "leader", role: "admin" };
+  account = { profile: leader, version: 1, repertoires: {} };
+  context.profile = leader;
+  await submit();
+  assert.equal(account.profile.role, "admin");
 });
 
 test("trocar de perfil invalida o planejamento anterior e atualiza a escala", async () => {

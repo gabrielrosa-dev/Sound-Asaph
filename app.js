@@ -89,6 +89,9 @@ let toastTimer;
 let googleCredential = "";
 let googleLoginBusy = false;
 let pendingGoogleRegistration = false;
+let pendingProfilePhoto = null;
+let profilePhotoLoading = false;
+let profilePhotoReadId = 0;
 
 function readStored(key, fallback) {
   try {
@@ -129,9 +132,84 @@ function validProfile(value) {
     ["member", "admin", "subleader"].includes(value.role) && Array.isArray(value.instruments) &&
     value.instruments.every(item => INSTRUMENTS.includes(item)) &&
     Array.isArray(value.vocals) && value.vocals.every(item => VOCALS.includes(item)) &&
-    (value.email === undefined || (typeof value.email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email))) &&
+    (value.email === undefined || (typeof value.email === "string" && (!value.email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email)))) &&
+    (value.photo === undefined || validProfilePhoto(value.photo)) &&
     (value.role === "member" || value.instruments.length > 0 || value.vocals.length > 0);
 }
+
+function validProfilePhoto(value) {
+  return typeof value === "string" && (value === "" ||
+    (value.length <= 16000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)));
+}
+
+function profileInitials(name) {
+  return (name || "").split(/[.\s]+/).filter(Boolean).slice(0, 2).map(part => part[0].toLocaleUpperCase("pt-BR")).join("") || "?";
+}
+
+function renderProfileAvatar(container, name, photo) {
+  container.replaceChildren();
+  if (photo) {
+    const image = element("img");
+    image.alt = "";
+    image.src = photo;
+    container.append(image);
+  } else container.textContent = profileInitials(name);
+}
+
+function resetProfilePhotoEditor(value) {
+  profilePhotoReadId++;
+  profilePhotoLoading = false;
+  pendingProfilePhoto = null;
+  $("#profile-photo").value = "";
+  renderProfileAvatar($("#profile-photo-preview"), value?.name, value?.photo);
+}
+
+async function prepareProfilePhoto(file) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) {
+    throw new Error("Escolha uma imagem JPEG, PNG ou WebP de até 10 MB.");
+  }
+  const image = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Este navegador não consegue preparar a foto.");
+    const side = Math.min(image.width, image.height);
+    if (!side) throw new Error("A imagem escolhida é inválida.");
+    context.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 128, 128);
+    let photo = canvas.toDataURL("image/jpeg", 0.7);
+    if (photo.length > 16000) photo = canvas.toDataURL("image/jpeg", 0.4);
+    if (!validProfilePhoto(photo)) throw new Error("Não foi possível reduzir a foto. Escolha outra imagem.");
+    return photo;
+  } finally { image.close(); }
+}
+
+$("#profile-photo").addEventListener("change", async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const readId = ++profilePhotoReadId;
+  profilePhotoLoading = true;
+  $("#profile-error").textContent = "";
+  try {
+    const photo = await prepareProfilePhoto(file);
+    if (readId !== profilePhotoReadId) return;
+    pendingProfilePhoto = photo;
+    renderProfileAvatar($("#profile-photo-preview"), $("#profile-name").value, photo);
+  } catch (error) {
+    if (readId !== profilePhotoReadId) return;
+    $("#profile-error").textContent = `Não foi possível carregar a foto: ${error.message}`;
+    event.target.value = "";
+  } finally {
+    if (readId === profilePhotoReadId) profilePhotoLoading = false;
+  }
+});
+$("#remove-profile-photo").addEventListener("click", () => {
+  profilePhotoReadId++;
+  profilePhotoLoading = false;
+  pendingProfilePhoto = "";
+  $("#profile-photo").value = "";
+  renderProfileAvatar($("#profile-photo-preview"), $("#profile-name").value, "");
+});
 
 function validRegistrationName(name) {
   const value = typeof name === "string" ? name.normalize("NFC").trim().replace(/\s+/g, " ") : "";
@@ -172,6 +250,7 @@ function showPage(name) {
 
 function openProfile() {
   if (validProfile(profile)) {
+    renderProfileAvatar($("#account-photo"), profile.name, profile.photo);
     $("#account-dialog-name").textContent = profile.name;
     $("#account-dialog-email").textContent = profile.email || "E-mail não informado";
     $("#account-dialog-role").textContent = profile.role === "admin" ? "Líder" : profile.role === "subleader" ? "Sublíder" : "Membro";
@@ -181,6 +260,7 @@ function openProfile() {
   const existing = validProfile(profile) ? profile : null;
   $("#profile-name").value = existing?.name || "";
   $("#profile-email").value = existing?.email || "";
+  resetProfilePhotoEditor(existing);
   $("#profile-role").value = existing?.role || "member";
   $("#profile-role").value = existing?.role === "admin" ? "admin" : "member";
   $("#profile-role-field").hidden = true;
@@ -206,6 +286,7 @@ function openProfileEditor() {
   }
   $("#profile-name").value = profile.name;
   $("#profile-email").value = profile.email || "";
+  resetProfilePhotoEditor(profile);
   $("#profile-email").readOnly = false;
   $("#profile-role").value = profile.role === "admin" ? "admin" : "member";
   $("#profile-role-field").hidden = true;
@@ -281,6 +362,12 @@ function initGoogleSignIn() {
           const verified = await result.json();
           if (verified.error) throw new Error(verified.error);
           if (typeof verified.email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verified.email)) throw new Error("O serviço não confirmou o e-mail.");
+          if ($("#profile-dialog").open && validProfile(profile) && verified.account?.profile?.id === profile.id) {
+            $("#profile-email").value = verified.email;
+            $("#profile-error").textContent = "";
+            notify("Conta Google confirmada. Salve as alterações do perfil.", "success");
+            return;
+          }
           persist(KEYS.keepGoogleSession, $("#keep-google-login")?.checked !== false);
           if (!verified.account?.profile) {
             pendingGoogleRegistration = true;
@@ -288,6 +375,7 @@ function initGoogleSignIn() {
             $("#profile-name").value = parts.length >= 2 ? `${parts[0]}.${parts[parts.length - 1]}` : "";
             $("#profile-email").value = verified.email;
             $("#profile-email").readOnly = true;
+            resetProfilePhotoEditor(null);
             $("#profile-error").textContent = "";
             $("#profile-role-field").hidden = true;
             $("#switch-account").hidden = true;
@@ -362,7 +450,14 @@ function applyProfile() {
   $("#app").hidden = !validProfile(profile);
   $$(".admin-only").forEach(node => { node.hidden = !isManager(); });
   setScheduleTab(scheduleTab);
-  $("#profile-button").textContent = profile?.name ? `⚙ ${profile.name}` : "⚙ Meu perfil";
+  const control = $("#profile-button");
+  control.textContent = profile?.name ? `⚙ ${profile.name}` : "⚙ Meu perfil";
+  if (profile?.photo) {
+    const image = element("img", "profile-button-photo");
+    image.alt = "";
+    image.src = profile.photo;
+    control.prepend(image);
+  }
 }
 function isManager() { return ["admin", "subleader"].includes(profile?.role) && leaderUnlocked; }
 function setScheduleTab(tab) {
@@ -456,6 +551,7 @@ $("#profile-role").addEventListener("change", () => { $("#profile-role").dataset
 $("#profile-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (personalBusy) { $("#profile-error").textContent = "Aguarde a operação do repertório terminar."; return; }
+  if (profilePhotoLoading) { $("#profile-error").textContent = "Aguarde o processamento da foto."; return; }
   const name = $("#profile-name").value.trim();
   const emailNode = $("#profile-email");
   const email = emailNode?.value?.trim().toLowerCase() || "";
@@ -474,10 +570,20 @@ $("#profile-form").addEventListener("submit", async event => {
   personalBusy = true;
   await withButtonBusy(event.submitter || $("#profile-form button[type=submit]"), "Salvando perfil…", async () => {
     try {
+      if (pendingProfilePhoto !== null && apiUrl) {
+        const url = new URL(apiUrl);
+        url.searchParams.set("action", "capabilities");
+        const response = await fetchPersonal(url.href, { cache: "no-store" });
+        if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+        const capabilities = await response.json();
+        if (capabilities.error) throw new Error(capabilities.error);
+        if (capabilities.profilePhotos !== true) throw new Error("Atualize e reimplante o Apps Script para salvar fotos.");
+      }
       if (pendingGoogleRegistration) {
         const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({ action: "googleRegister", idToken: googleCredential,
-            profile: { name, instruments: [...instrumentPriority], vocals: [...vocalPriority] } }) });
+            profile: { name, instruments: [...instrumentPriority], vocals: [...vocalPriority],
+              ...(pendingProfilePhoto !== null ? { photo: pendingProfilePhoto } : {}) } }) });
         if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
         const result = await response.json();
         if (result.error) throw new Error(result.error);
@@ -507,6 +613,7 @@ $("#profile-form").addEventListener("submit", async event => {
           instruments: [...instrumentPriority],
           vocals: [...vocalPriority]
         };
+        if (pendingProfilePhoto !== null) next.photo = pendingProfilePhoto;
         if (!validProfile(next)) throw new Error("Não foi possível validar o perfil atual para alterar o usuário de acesso.");
         account = await renamePersonalProfile(profile.name, name, next, source.version, account);
         next = account.profile;
@@ -517,10 +624,12 @@ $("#profile-form").addEventListener("submit", async event => {
           name,
           email
         } : {
+          ...account.profile,
           id: account.profile?.id || (switching ? crypto.randomUUID() : profile.id),
-          name, email, role: "member", instruments: [...instrumentPriority], vocals: [...vocalPriority]
+          name, email, role: account.profile?.role || "member", instruments: [...instrumentPriority], vocals: [...vocalPriority]
         };
       }
+      if (pendingProfilePhoto !== null) next.photo = pendingProfilePhoto;
       if (!validProfile(next)) throw new Error("Informe seu nome válido para criar o perfil.");
       const roleChanged = account.profile ? account.profile.role !== next.role : next.role !== "member";
       if (roleChanged) {
@@ -531,6 +640,7 @@ $("#profile-form").addEventListener("submit", async event => {
       }
       if (account.profile && account.profile.role !== "member") await leaderCredentials(account.profile, password);
       if (!renamed && (!switching || !account.profile || roleChanged)) {
+        if (email && !googleCredential) throw new Error("Confirme sua conta Google no formulário antes de salvar.");
         account = await savePersonalProfile(name, next, !account.profile, account.version, account.profile, password);
         next = account.profile;
       }
@@ -2953,75 +3063,138 @@ $("#copy-schedule-morning").addEventListener("click", () => copySchedule("mornin
 $("#copy-schedule-evening").addEventListener("click", () => copySchedule("evening"));
 $("#feature-schedule").addEventListener("click", () => showPage("schedule"));
 
-function exportScheduleImage(month) {
+function wrapCanvasText(ctx, text, width) {
+  const lines = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    if (ctx.measureText(word).width > width) {
+      if (line) { lines.push(line); line = ""; }
+      for (const char of word) {
+        if (line && ctx.measureText(line + char).width > width) { lines.push(line); line = ""; }
+        line += char;
+      }
+      continue;
+    }
+    const candidate = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(candidate).width > width) {
+      lines.push(line);
+      line = word;
+    } else line = candidate;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+async function loadSchedulePhotos(ids) {
+  let photoData = {};
+  if (apiUrl) {
+    const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "schedulePhotos", memberIds: ids }) });
+    if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+    const result = await response.json();
+    if (result.error) throw new Error(result.error);
+    if (!result.photos || typeof result.photos !== "object" || Array.isArray(result.photos)) {
+      throw new Error("Atualize e reimplante o Apps Script para exportar fotos.");
+    }
+    photoData = result.photos;
+  } else if (profile?.photo && ids.includes(profile.id)) {
+    photoData[profile.id] = profile.photo;
+  }
+  const photos = new Map();
+  await Promise.all(Object.entries(photoData).map(async ([id, photo]) => {
+    if (!ids.includes(id) || !validProfilePhoto(photo) || !photo) throw new Error("Foto de integrante inválida.");
+    const image = new Image();
+    image.src = photo;
+    await image.decode();
+    photos.set(id, image);
+  }));
+  return photos;
+}
+
+async function exportScheduleImage(month) {
   if (!schedule.periods[month]?.locked) { notify("Publique a escala antes de exportar a imagem.", "warning"); return; }
+  const dates = scheduleDates(month);
+  const ids = [...new Set(dates.flatMap(date => ["morning", "evening"].flatMap(session =>
+    sessionEnabled(date, session) ? (schedule.occupations[date]?.[session] || []).map(item => item.memberId) : [])))];
+  let photos;
+  try { photos = await loadSchedulePhotos(ids); }
+  catch (error) {
+    notify(`Não foi possível carregar as fotos da escala: ${error.message}`, "error");
+    return;
+  }
   const canvas = document.createElement("canvas");
   canvas.width = 1080;
-  canvas.height = 1350;
   const ctx = canvas.getContext("2d");
-  const gradient = ctx.createLinearGradient(0, 0, 1080, 1350);
-  gradient.addColorStop(0, "#17182a");
-  gradient.addColorStop(1, "#302d59");
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#ffffff";
-  ctx.textAlign = "left";
-  ctx.font = "800 54px system-ui";
+  if (!ctx) { notify("Este navegador não consegue gerar a imagem da escala.", "error"); return; }
   const monthName = new Date(`${month}-01T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }).toLocaleUpperCase("pt-BR");
-  ctx.fillText("ESCALA DE LOUVOR", 70, 100);
-  ctx.fillStyle = "#c4b8ff";
-  ctx.font = "700 34px system-ui";
-  ctx.fillText(monthName, 70, 155);
-
   const members = new Map(schedule.members.map(member => [member.id, member]));
-  const dates = scheduleDates(month).filter(date => schedule.periods[month]?.locked);
-  let y = 220;
-  ctx.textAlign = "left";
-  for (const date of dates) {
-    if (y > 1230) break;
-    const parsed = new Date(`${date}T12:00:00`);
-    const dateText = parsed.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" });
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "800 27px system-ui";
-    ctx.fillText(dateText.toLocaleUpperCase("pt-BR"), 70, y);
-    y += 38;
-    for (const session of ["morning", "evening"]) {
-      if (!sessionEnabled(date, session)) continue;
-      const entries = schedule.occupations[date]?.[session] || [];
-      const label = session === "morning" ? "MANHÃ" : "NOITE";
-      ctx.fillStyle = "#c4b8ff";
-      ctx.font = "700 21px system-ui";
-      ctx.fillText(label, 90, y);
-      ctx.fillStyle = "#f4f3fa";
-      ctx.font = "500 21px system-ui";
-      const people = entries.length
-        ? entries.map(item => {
-            const member = members.get(item.memberId);
-            return `${member?.name || "Cadastro não encontrado"}${[item.instrument, item.vocal].filter(Boolean).length ? " - " + [item.instrument, item.vocal].filter(Boolean).join(", ") : ""}`;
-          }).join("  •  ")
-        : "A definir";
-      const lines = people.match(/.{1,72}(\s|$)/g) || [people];
-      lines.forEach((line, lineIndex) => ctx.fillText(line.trim(), 210, y + lineIndex * 26));
-      y += Math.max(34, lines.length * 26);
+  function drawSchedule(draw) {
+    let y = 220;
+    ctx.textAlign = "left";
+    for (const date of dates) {
+      const parsed = new Date(`${date}T12:00:00`);
+      const dateText = parsed.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" }).toLocaleUpperCase("pt-BR");
+      ctx.fillStyle = "#ffffff"; ctx.font = "800 27px system-ui";
+      if (draw) ctx.fillText(dateText, 70, y);
+      y += 38;
+      for (const session of ["morning", "evening"]) {
+        if (!sessionEnabled(date, session)) continue;
+        const entries = schedule.occupations[date]?.[session] || [];
+        ctx.fillStyle = "#c4b8ff"; ctx.font = "700 21px system-ui";
+        if (draw) ctx.fillText(session === "morning" ? "MANHÃ" : "NOITE", 90, y);
+        y += 18;
+        if (!entries.length) {
+          ctx.fillStyle = "#f4f3fa"; ctx.font = "500 21px system-ui";
+          if (draw) ctx.fillText("A definir", 148, y + 24);
+          y += 46;
+        }
+        for (const entry of entries) {
+          const member = members.get(entry.memberId);
+          const roles = [entry.instrument, entry.vocal].filter(Boolean).join(", ");
+          const text = `${member?.name || "Cadastro não encontrado"}${roles ? ` - ${roles}` : ""}`;
+          ctx.font = "500 21px system-ui";
+          const lines = wrapCanvasText(ctx, text, 810);
+          if (draw) {
+            ctx.save();
+            ctx.beginPath(); ctx.arc(111, y + 21, 21, 0, Math.PI * 2); ctx.clip();
+            const image = photos.get(entry.memberId);
+            if (image) ctx.drawImage(image, 90, y, 42, 42);
+            else {
+              ctx.fillStyle = "#5d528b"; ctx.fillRect(90, y, 42, 42);
+              ctx.fillStyle = "#ffffff"; ctx.font = "700 15px system-ui"; ctx.textAlign = "center";
+              ctx.fillText(profileInitials(member?.name), 111, y + 26);
+            }
+            ctx.restore();
+            ctx.fillStyle = "#f4f3fa"; ctx.font = "500 21px system-ui"; ctx.textAlign = "left";
+            lines.forEach((line, index) => ctx.fillText(line, 148, y + 27 + index * 26));
+          }
+          y += Math.max(50, lines.length * 26 + 12);
+        }
+      }
+      const songIds = [...new Set(["morning", "evening"].flatMap(session =>
+        sessionEnabled(date, session) ? (schedule.sharedSongs[date]?.[session] || []) : []))];
+      if (songIds.length) {
+        ctx.fillStyle = "#c4b8ff"; ctx.font = "700 21px system-ui";
+        if (draw) ctx.fillText("MÚSICAS", 90, y + 20);
+        ctx.fillStyle = "#f4f3fa"; ctx.font = "500 19px system-ui";
+        const songText = songIds.map((id, index) => `${index + 1}. ${songs.find(item => item.id === id)?.title || "Música indisponível"}`).join("  •  ");
+        const lines = wrapCanvasText(ctx, songText, 780);
+        if (draw) lines.forEach((line, index) => ctx.fillText(line, 210, y + 20 + index * 24));
+        y += Math.max(34, lines.length * 24);
+      }
+      y += 30;
     }
-    const songIds = [...new Set(["morning", "evening"].flatMap(session =>
-      sessionEnabled(date, session) ? (schedule.sharedSongs[date]?.[session] || []) : []))];
-    if (songIds.length) {
-      ctx.fillStyle = "#c4b8ff";
-      ctx.font = "700 21px system-ui";
-      ctx.fillText("MÚSICAS", 90, y);
-      ctx.fillStyle = "#f4f3fa";
-      ctx.font = "500 19px system-ui";
-      const songText = songIds.map((id, index) => {
-        const song = songs.find(item => item.id === id);
-        return `${index + 1}. ${song?.title || "Música indisponível"}`;
-      }).join("  •  ");
-      const songLines = songText.match(/.{1,72}(\s|$)/g) || [songText];
-      songLines.forEach((line, lineIndex) => ctx.fillText(line.trim(), 210, y + lineIndex * 24));
-      y += Math.max(34, songLines.length * 24);
-    }
-    y += 18;
+    return y + 60;
   }
+  const height = Math.max(1350, drawSchedule(false));
+  if (height > 32000) { notify("A escala é grande demais para gerar uma única imagem.", "error"); return; }
+  canvas.height = height;
+  const gradient = ctx.createLinearGradient(0, 0, 1080, height);
+  gradient.addColorStop(0, "#17182a"); gradient.addColorStop(1, "#302d59");
+  ctx.fillStyle = gradient; ctx.fillRect(0, 0, canvas.width, height);
+  ctx.fillStyle = "#ffffff"; ctx.font = "800 54px system-ui"; ctx.fillText("ESCALA DE LOUVOR", 70, 100);
+  ctx.fillStyle = "#c4b8ff"; ctx.font = "700 34px system-ui"; ctx.fillText(monthName, 70, 155);
+  drawSchedule(true);
   canvas.toBlob(blob => {
     if (!blob) { notify("Não foi possível gerar a imagem.", "error"); return; }
     const url = URL.createObjectURL(blob);

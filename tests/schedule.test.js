@@ -98,7 +98,7 @@ function service(initialFiles = {}, initialSheetRows = []) {
 
 test("Apps Script declara suporte a papéis fixos", () => {
   const api = service();
-  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true, googleRegistration: true });
+  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true, googleRegistration: true, profilePhotos: true });
 });
 
 test("Google solicita cadastro antes de criar membro e aceita funções vazias", () => {
@@ -131,6 +131,36 @@ test("cadastro Google não sobrescreve nome existente e bloqueia conta desativad
     ["Novo.Usuario", "Novo.Usuario", 1, "member", "[]", "[]", "inactive", "{}", false, "[]", "novo.usuario@gmail.com"]
   ]);
   assert.match(inactive.post({ action: "googleLogin", idToken: "valid-google-token" }).error, /desativado/i);
+});
+
+test("foto sincroniza, é preservada por clientes antigos e pode ser removida", () => {
+  const api = service();
+  const photo = "data:image/jpeg;base64,/9j/2Q==";
+  const member = { id: "membro-foto", name: "Foto.Teste", role: "member", instruments: [], vocals: [], photo };
+  const created = api.post({ action: "personalProfile", name: member.name, profile: member, createOnly: true });
+  assert.equal(created.profile.photo, photo);
+  assert.equal(api.getPersonal(member.name).profile.photo, photo);
+  assert.equal(api.getUsersSheet()[0][11], "Foto do perfil");
+  assert.deepEqual(api.post({ action: "schedulePhotos", memberIds: [member.id] }).photos, { [member.id]: photo });
+  const legacy = { ...member };
+  delete legacy.photo;
+  const updated = api.post({ action: "personalProfile", name: member.name, profile: legacy,
+    createOnly: false, expectedVersion: created.version });
+  assert.equal(updated.profile.photo, photo);
+  const removed = api.post({ action: "personalProfile", name: member.name, profile: { ...legacy, photo: "" },
+    createOnly: false, expectedVersion: updated.version });
+  assert.equal(removed.profile.photo, undefined);
+  assert.deepEqual(api.post({ action: "schedulePhotos", memberIds: [member.id] }).photos, {});
+  assert.match(api.post({ action: "personalProfile", name: member.name, profile: { ...legacy, photo: "data:image/svg+xml;base64,AAAA" },
+    createOnly: false, expectedVersion: removed.version }).error, /foto/i);
+});
+
+test("migração de fotos não sobrescreve coluna ocupada da planilha", () => {
+  const headers = ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)",
+    "ID do perfil", "Repertórios (JSON)", "Ativo", "Avisos de votação (JSON)", "E-mail Google"];
+  const api = service({}, [headers, ["Foto.Teste", "Foto.Teste", 1, "member", "[]", "[]", "membro", "{}", true, "[]", "", "dados existentes"]]);
+  assert.match(api.getPersonal("Foto.Teste").error, /coluna 12/i);
+  assert.equal(api.getUsersSheet()[1][11], "dados existentes");
 });
 
 test("planilha vazia cria automaticamente o líder inicial Gabriel.Rosa", () => {

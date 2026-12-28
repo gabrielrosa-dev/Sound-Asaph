@@ -10,7 +10,8 @@ var USERS_SHEET_NAME = "Usuarios";
 var USERS_SHEET_HEADERS_V1 = ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)", "ID do perfil", "Repertórios (JSON)"];
 var USERS_SHEET_HEADERS_V2 = USERS_SHEET_HEADERS_V1.concat(["Ativo"]);
 var USERS_SHEET_HEADERS_V3 = USERS_SHEET_HEADERS_V2.concat(["Avisos de votação (JSON)"]);
-var USERS_SHEET_HEADERS = USERS_SHEET_HEADERS_V3.concat(["E-mail Google"]);
+var USERS_SHEET_HEADERS_V4 = USERS_SHEET_HEADERS_V3.concat(["E-mail Google"]);
+var USERS_SHEET_HEADERS = USERS_SHEET_HEADERS_V4.concat(["Foto do perfil"]);
 var INSTRUMENTS = ["Teclado", "Violão", "Guitarra", "Guitarra base", "Baixo", "Bateria", "Flauta"];
 var VOCALS = ["Melodia", "Contralto", "Tenor"];
 
@@ -18,7 +19,7 @@ function doGet(event) {
   try {
     if (event && event.parameter && event.parameter.action === "capabilities") {
       var props = PropertiesService.getScriptProperties();
-      return respond_({ fixedRoles: true, uniqueLeader: !!(props.getProperty("LEADER_ID") || props.getProperty("LEADER_NAME")), multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true, googleRegistration: true });
+      return respond_({ fixedRoles: true, uniqueLeader: !!(props.getProperty("LEADER_ID") || props.getProperty("LEADER_NAME")), multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true, googleRegistration: true, profilePhotos: true });
     }
     if (event && event.parameter && event.parameter.action === "audioFile") {
       return respond_({ id: findAudioFile_(event.parameter.path) });
@@ -98,7 +99,8 @@ function doPost(event) {
         }
         var profile = cleanPersonalProfile_({
           id: Utilities.getUuid(), name: body.profile.name, role: "member",
-          instruments: body.profile.instruments, vocals: body.profile.vocals, email: googleAccount.email
+          instruments: body.profile.instruments, vocals: body.profile.vocals, email: googleAccount.email,
+          photo: body.profile.photo
         }, nameKey);
         if (!account) {
           if (accounts.length >= 1000) throw new Error("Limite de repertórios pessoais atingido.");
@@ -116,6 +118,20 @@ function doPost(event) {
         name: googleAccount.name,
         account: account || null
       });
+    }
+    if (body.action === "schedulePhotos") {
+      if (!Array.isArray(body.memberIds) || body.memberIds.length > 100 ||
+          body.memberIds.some(function (id) { return typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(id); })) {
+        throw new Error("Lista de integrantes inválida.");
+      }
+      var photoIds = new Set(body.memberIds);
+      var photos = {};
+      readPersonalAccounts_().forEach(function (item) {
+        if (item.active && item.profile && item.profile.photo && photoIds.has(item.profile.id)) {
+          photos[item.profile.id] = item.profile.photo;
+        }
+      });
+      return respond_({ photos: photos });
     }
     if (body.action === "leaderLogin") {
       if (!uniqueLeaderEnabled_()) throw new Error("Configure LEADER_NAME nas propriedades do script.");
@@ -764,7 +780,8 @@ function readPersonalAccounts_() {
           id: String(row[6]), name: String(row[1]), role: String(row[3]),
           instruments: JSON.parse(String(row[4] || "[]")),
           vocals: JSON.parse(String(row[5] || "[]")),
-          email: String(row[10] || "").trim().toLowerCase()
+          email: String(row[10] || "").trim().toLowerCase(),
+          photo: String(row[11] || "")
         } : null,
         active: row[8] !== false
       };
@@ -823,6 +840,13 @@ function cleanPersonalProfile_(profile, key) {
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("E-mail inválido.");
   var result = { id: member.id, name: member.name, role: profile.role, instruments: member.instruments, vocals: member.vocals };
   if (email) result.email = email;
+  if (profile.photo !== undefined) {
+    if (typeof profile.photo !== "string" || (profile.photo &&
+        (profile.photo.length > 16000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(profile.photo)))) {
+      throw new Error("Foto de perfil inválida ou muito grande.");
+    }
+    if (profile.photo) result.photo = profile.photo;
+  }
   return result;
 }
 function updatePersonalRepertoire_(body) {
@@ -874,6 +898,7 @@ function updatePersonalRepertoire_(body) {
     if (body.createOnly && account.profile) return account;
     if (!body.createOnly && body.expectedVersion !== account.version) throw new Error("O perfil mudou em outro aparelho. Atualize e tente novamente.");
     var nextProfile = cleanPersonalProfile_(body.profile, key);
+    if (body.profile.photo === undefined && account.profile && account.profile.photo) nextProfile.photo = account.profile.photo;
     if (nextProfile.email) {
       var googleAccount = verifyGoogleLogin_(body.googleIdToken);
       if (googleAccount.email !== nextProfile.email) throw new Error("O e-mail informado não corresponde ao login do Google.");
@@ -952,7 +977,16 @@ function usersSheet_() {
     } else if (USERS_SHEET_HEADERS_V3.every(function (header, index) { return headers[index] === header; }) && !headers[10]) {
       sheet.getRange(1, 11, 1, 1).setValues([["E-mail Google"]]);
     } else if (USERS_SHEET_HEADERS.some(function (header, index) { return headers[index] !== header; })) {
-      throw new Error("A primeira linha da aba Usuarios precisa conter os cabeçalhos do Sound-Asaph.");
+      if (!USERS_SHEET_HEADERS_V4.every(function (header, index) { return headers[index] === header; }) || headers[11]) {
+        throw new Error("A primeira linha da aba Usuarios precisa conter os cabeçalhos do Sound-Asaph.");
+      }
+    }
+    if (!headers[11]) {
+      if (sheet.getLastRow() > 1 && sheet.getRange(2, 12, sheet.getLastRow() - 1, 1).getValues()
+          .some(function (row) { return row[0] !== "" && row[0] !== null; })) {
+        throw new Error("A coluna 12 da aba Usuarios contém dados. Mova-os antes de adicionar fotos.");
+      }
+      sheet.getRange(1, 12, 1, 1).setValues([["Foto do perfil"]]);
     }
   }
   return sheet;
@@ -965,7 +999,7 @@ function writePersonalAccounts_(accounts, sheet) {
       profile ? profile.role : "", JSON.stringify(profile ? profile.instruments : []),
       JSON.stringify(profile ? profile.vocals : []), profile ? profile.id : "",
       JSON.stringify(account.repertoires || {}), account.active !== false, JSON.stringify(account.votingPromptMonths || []),
-      profile && profile.email ? profile.email : (account.email || "")];
+      profile && profile.email ? profile.email : (account.email || ""), profile && profile.photo ? profile.photo : ""];
   });
   var previousLastRow = sheet.getLastRow();
   if (rows.length) sheet.getRange(2, 1, rows.length, USERS_SHEET_HEADERS.length).setValues(rows);
@@ -999,7 +1033,8 @@ function renamePersonalAccount_(body) {
     role: body.profile && body.profile.role,
     instruments: body.profile && body.profile.instruments,
     vocals: body.profile && body.profile.vocals,
-    email: body.profile && body.profile.email
+    email: body.profile && body.profile.email,
+    photo: body.profile && body.profile.photo !== undefined ? body.profile.photo : currentProfile.photo
   }, newKey);
   var schedule = readSchedule_();
   var memberIndex = schedule.members.findIndex(function (member) { return member.id === profile.id; });
@@ -1050,7 +1085,8 @@ function manageAdminUser_(body) {
       role: body.profile.role,
       instruments: body.profile.instruments,
       vocals: body.profile.vocals,
-      email: body.profile.email
+      email: body.profile.email,
+      photo: account.profile.photo
     }, newKey);
     var memberIndex = schedule.members.findIndex(function (member) { return member.id === profile.id; });
     if (memberIndex >= 0) {
@@ -1149,7 +1185,8 @@ function resetAccountsAndImportEmails_(body) {
     role: "admin",
     instruments: leader.profile.instruments,
     vocals: leader.profile.vocals,
-    email: leader.profile.email
+    email: leader.profile.email,
+    photo: leader.profile.photo
   }, leader.name);
   leader.repertoires = {};
   leader.votingPromptMonths = [];

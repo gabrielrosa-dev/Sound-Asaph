@@ -9,10 +9,10 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=72">
+  <link rel="stylesheet" href="styles.css?v=73">
   <script src="config.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="app.js?v=72" defer></script>
+  <script src="app.js?v=73" defer></script>
   <title>Sound-Asaph</title>
 </head>
 <body>
@@ -226,6 +226,7 @@
   <dialog id="account-dialog">
     <div class="dialog-body">
       <p class="eyebrow">MINHA CONTA</p>
+      <div id="account-photo" class="profile-avatar" aria-hidden="true"></div>
       <h2 id="account-dialog-name">Meu perfil</h2>
       <p id="account-dialog-email" class="hint"></p>
       <p id="account-dialog-role" class="hint"></p>
@@ -242,6 +243,15 @@
       <button id="switch-account" class="subtle" type="button" hidden>Trocar de conta</button>
       <p class="hint">Use o formato Nome.Sobrenome, por exemplo, Ana.Silva. Instrumentos e vocais são opcionais para membros.</p>
       <p class="hint">O nome identifica o repertório e os dados podem ser consultados por outras pessoas.</p>
+      <div class="profile-photo-editor">
+        <div id="profile-photo-preview" class="profile-avatar" aria-hidden="true"></div>
+        <div>
+          <label for="profile-photo">Foto de perfil (opcional)</label>
+          <input id="profile-photo" type="file" accept="image/jpeg,image/png,image/webp">
+          <button id="remove-profile-photo" class="subtle" type="button">Remover foto</button>
+        </div>
+      </div>
+      <p class="hint">A foto poderá ser consultada por quem tiver acesso ao serviço e incluída nas imagens de escala compartilhadas.</p>
       <label>Seu nome<input id="profile-name" required maxlength="80" autocomplete="name" placeholder="Ana.Silva"></label>
       <label id="profile-role-field" hidden>Tipo de perfil<select id="profile-role"><option value="member">Membro</option><option value="admin">Líder</option></select></label>
       <label>E-mail Google<input id="profile-email" type="email" autocomplete="email" placeholder="nome@gmail.com"></label>
