@@ -13,6 +13,16 @@ function extract(name) {
   return found[0];
 }
 
+test("perfil membro criado pelo Google pode acessar sem instrumentos ou vocais", () => {
+  const context = { INSTRUMENTS: ["Violão"], VOCALS: ["Melodia"] };
+  vm.createContext(context);
+  vm.runInContext(extract("validProfile"), context);
+  assert.equal(context.validProfile({
+    id: "google-member", name: "Novo.Usuario", role: "member", instruments: [], vocals: [],
+    email: "novo.usuario@gmail.com"
+  }), true);
+});
+
 test("cópias pessoais usam o nome e a origem, validando data, perfil e ajustes", () => {
   const context = {
     KEYS: { personal: "personal:" }, apiUrl: "https://example.test/exec",

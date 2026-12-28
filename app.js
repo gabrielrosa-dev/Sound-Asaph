@@ -121,7 +121,7 @@ function validProfile(value) {
     value.instruments.every(item => INSTRUMENTS.includes(item)) &&
     Array.isArray(value.vocals) && value.vocals.every(item => VOCALS.includes(item)) &&
     (value.email === undefined || (typeof value.email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email))) &&
-    (value.instruments.length > 0 || value.vocals.length > 0);
+    (value.role === "member" || value.instruments.length > 0 || value.vocals.length > 0);
 }
 
 function validRegistrationName(name) {
@@ -399,7 +399,7 @@ $("#profile-form").addEventListener("submit", async event => {
           name, email, role: "member", instruments: [...instrumentPriority], vocals: [...vocalPriority]
         };
       }
-      if (!validProfile(next)) throw new Error("Informe seu nome e pelo menos um instrumento ou vocal para criar o perfil.");
+      if (!validProfile(next)) throw new Error("Informe seu nome válido para criar o perfil.");
       const roleChanged = account.profile ? account.profile.role !== next.role : next.role !== "member";
       if (roleChanged) {
         if (!apiUrl) throw new Error("Configure o Apps Script para alterar cargos.");

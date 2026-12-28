@@ -55,7 +55,8 @@ function service(initialFiles = {}, initialSheetRows = []) {
   const properties = new Map([
     ["FOLDER_ID", "folder"],
     ["SPREADSHEET_ID", "spreadsheet"],
-    ["ADMIN_PASSWORD", "test-secret"]
+    ["ADMIN_PASSWORD", "test-secret"],
+    ["GOOGLE_CLIENT_ID", "test-client"]
   ]);
   const lock = { waitLock() {}, hasLock: () => true, releaseLock() {} };
   const context = {
@@ -65,6 +66,17 @@ function service(initialFiles = {}, initialSheetRows = []) {
       setProperty: (key, value) => properties.set(key, value)
     }) },
     GmailApp: { sendEmail: (recipient, subject, body, options) => contents.set(`invite:${recipient}`, { subject, body, options }) },
+    UrlFetchApp: { fetch: () => ({
+      getResponseCode: () => 200,
+      getContentText: () => JSON.stringify({
+        aud: properties.get("GOOGLE_CLIENT_ID") || "test-client",
+        email_verified: "true",
+        iss: "accounts.google.com",
+        email: "novo.usuario@gmail.com",
+        name: "Novo Usuario",
+        sub: "google-id-1"
+      })
+    }) },
     DriveApp: { getFolderById: () => folder },
     SpreadsheetApp: { openById: () => spreadsheet, flush: () => {} },
     Utilities: { formatDate: () => "2026-12-01", getUuid: () => crypto.randomUUID(),
@@ -87,6 +99,17 @@ function service(initialFiles = {}, initialSheetRows = []) {
 test("Apps Script declara suporte a papéis fixos", () => {
   const api = service();
   assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true });
+});
+
+test("Google cria automaticamente um membro sem exigir instrumento ou vocal", () => {
+  const api = service();
+  const response = api.post({ action: "googleLogin", idToken: "valid-google-token" });
+  assert.equal(response.email, "novo.usuario@gmail.com");
+  assert.equal(response.account.profile.role, "member");
+  assert.deepEqual(response.account.profile.instruments, []);
+  assert.deepEqual(response.account.profile.vocals, []);
+  assert.equal(response.account.profile.email, "novo.usuario@gmail.com");
+  assert.equal(api.getPersonal("Novo.Usuario").profile.role, "member");
 });
 
 test("planilha vazia cria automaticamente o líder inicial Gabriel.Rosa", () => {
