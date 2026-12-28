@@ -265,6 +265,61 @@ input[type=date], input[type=month] { min-width: 0; }
   --error-soft: #fff0f1;
   --shadow: 0 10px 30px #302c560b;
 }
+
+.feature-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 22px;
+}
+.feature-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+.feature-card h2 { font-size: 1.05rem; }
+.feature-card .eyebrow { margin-bottom: 5px; color: var(--coral); }
+.feature-card:nth-of-type(2) .eyebrow { color: var(--teal); }
+.feature-card:nth-of-type(3) .eyebrow { color: var(--accent); }
+.feature-card:nth-of-type(5) .eyebrow { color: var(--teal); }
+.feature-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--coral-soft);
+  color: var(--coral);
+  font-size: 1.25rem;
+  font-weight: 900;
+}
+.feature-card:nth-of-type(2) .feature-icon { background: var(--teal-soft); color: var(--teal); }
+.feature-card:nth-of-type(3) .feature-icon { background: var(--soft); color: var(--accent); }
+.feature-card:nth-of-type(4) .feature-icon { background: var(--success-soft); color: var(--success); }
+.feature-card:nth-of-type(5) .feature-icon { background: var(--teal-soft); color: var(--teal); }
+.feature-card:nth-of-type(6) .feature-icon { background: var(--coral-soft); color: var(--coral); }
+.feature-description { margin: 7px 0 0; color: var(--muted); font-size: .86rem; line-height: 1.5; }
+.next-service-card {
+  grid-column: 1 / -1;
+  align-items: center;
+  border-left: 4px solid var(--coral);
+  background:
+    linear-gradient(135deg, var(--surface), var(--surface) 58%, var(--coral-soft));
+}
+.next-service-card > div { flex: 1; min-width: 0; }
+.next-service-card button { flex-shrink: 0; }
+@media (max-width: 700px) {
+  .feature-overview { grid-template-columns: 1fr; }
+  .next-service-card { flex-wrap: wrap; }
+  .next-service-card button { width: 100%; }
+}
 body {
   background:
     radial-gradient(ellipse at 8% 0, #e8f5f2 0, transparent 370px),

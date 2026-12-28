@@ -1627,6 +1627,7 @@ async function loadSchedule() {
     scheduleStatus(`Sem acesso à escala compartilhada: ${error.message}. Exibindo a última cópia local; alterações não serão enviadas offline.`, "error");
   }
   renderSchedule();
+  refreshNextServiceCard();
   if (loaded) maybeShowVotingPrompt();
   return loaded;
 }
@@ -2066,6 +2067,7 @@ function renderProgramEditor(date, session) {
 }
 function renderSchedule() {
   updateCultHighlight();
+  if (typeof refreshNextServiceCard === "function") refreshNextServiceCard();
   if (!validProfile(profile)) return;
   const month = $("#schedule-month").value;
   const period = schedule.periods[month];
@@ -2573,6 +2575,31 @@ async function copySchedule(session) {
 }
 $("#copy-schedule-morning").addEventListener("click", () => copySchedule("morning"));
 $("#copy-schedule-evening").addEventListener("click", () => copySchedule("evening"));
+$("#feature-schedule").addEventListener("click", () => showPage("schedule"));
+
+function refreshNextServiceCard() {
+  if (!validProfile(profile)) {
+    $("#next-service-title").textContent = "Configure seu perfil";
+    $("#next-service-details").textContent = "Informe seu nome e suas funções para acompanhar a escala.";
+    return;
+  }
+  const next = nextAssignedSessions(today(), profile.id);
+  if (!next) {
+    $("#next-service-title").textContent = "Nenhuma escala próxima";
+    $("#next-service-details").textContent = "Você será destacado aqui quando estiver escalado.";
+    return;
+  }
+  const sessionLabels = next.sessions.map(session => session === "morning" ? "Manhã" : "Noite");
+  const times = next.sessions
+    .map(session => rehearsalTime(next.date, session))
+    .filter(Boolean);
+  const parsed = new Date(`${next.date}T12:00:00`);
+  const dateLabelText = parsed.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" });
+  $("#next-service-title").textContent = `${dateLabelText} · ${sessionLabels.join(" e ")}`;
+  $("#next-service-details").textContent = times.length
+    ? `Ensaio às ${times.join(" / ").replace(/:/g, "h")}`
+    : "Horário de ensaio ainda não definido.";
+}
 
 async function start() {
   const savedTheme = readStored(KEYS.theme, false);
@@ -2586,6 +2613,8 @@ async function start() {
   $("#repertoire-date").value = `${nextSunday.getFullYear()}-${String(nextSunday.getMonth() + 1).padStart(2, "0")}-${String(nextSunday.getDate()).padStart(2, "0")}`;
   applyProfile();
   refreshCultHighlight();
+  refreshNextServiceCard();
+  setInterval(refreshNextServiceCard, 60000);
   restorePersonal();
   if (validProfile(profile)) loadPersonal().catch(error => console.error("Falha ao carregar repertório pessoal.", error));
   if (!validProfile(profile)) openProfile();
