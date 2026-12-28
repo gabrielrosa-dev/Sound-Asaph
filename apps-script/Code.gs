@@ -1176,6 +1176,11 @@ function authorizeDataAccess() {
   findFile_();
   return "Acesso ao Drive e à planilha autorizado.";
 }
+
+function authorizeEmailSending() {
+  GmailApp.getInboxUnreadCount();
+  return "Acesso ao Gmail autorizado.";
+}
 function findFile_(name) {
   var id = PropertiesService.getScriptProperties().getProperty("FOLDER_ID");
   if (!id) throw new Error("Configure FOLDER_ID nas propriedades do script.");
