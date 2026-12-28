@@ -67,17 +67,22 @@ test("login Google abre cadastro novo e exige senha apenas para liderança", asy
   let passwordCalls = 0;
   let activated = null;
   let failPassword = false;
+  let photoImportSupported = false;
+  let selectedPhotoImports = 0;
   const context = {
     $: node, $$: () => [], URL, googleClientId: "client", apiUrl: "https://example.test/exec",
     googleCredential: "", googleLoginBusy: false, pendingGoogleRegistration: false, pendingProfilePhoto: null, profile: null,
+    profilePhotoReadId: 0, profilePhotoLoading: false,
     instrumentPriority: [], vocalPriority: [], KEYS: { keepGoogleSession: "keep" },
     google: { accounts: { id: { initialize: options => { callback = options.callback; }, renderButton() {} } } },
     fetchPersonal: async (url, options) => ({
-      ok: true, json: async () => options?.method === "POST" ? { email: "novo@example.com", name: "Novo Usuario", account } : { googleRegistration: true }
+      ok: true, json: async () => options?.method === "POST" ? { email: "novo@example.com", name: "Novo Usuario", account } :
+        { googleRegistration: true, googlePhotoImport: photoImportSupported }
     }),
     persist() {}, persistGoogleSession() {}, rememberGoogleCredential() {}, renderPriorities() {}, resetProfilePhotoEditor() {},
     renderProfileAvatar() {}, applyProfile() {}, notify() {},
     importLeadershipGooglePhoto: async value => value,
+    importSelectedGooglePhoto: async value => { selectedPhotoImports++; return value; },
     sessionStorage: { removeItem() {} }, googleCredentialExpiresAt: 0,
     validProfile: value => !!value, validPersonal: () => true,
     leaderCredentials: async () => { passwordCalls++; if (failPassword) throw new Error("Senha incorreta."); },
@@ -120,6 +125,39 @@ test("login Google abre cadastro novo e exige senha apenas para liderança", asy
   await callback({ credential: "different-token" });
   assert.match(node("#profile-error").textContent, /não corresponde/i);
   assert.equal(activated, null);
+  account = { profile: { ...context.profile, photo: "data:image/jpeg;base64,QUJD" } };
+  node("#profile-google-photo").checked = true;
+  await callback({ credential: "token" });
+  assert.match(node("#profile-error").textContent, /reimplante/i);
+  assert.equal(selectedPhotoImports, 0);
+  photoImportSupported = true;
+  context.pendingProfilePhoto = "data:image/jpeg;base64,Rk9P";
+  await callback({ credential: "token" });
+  assert.equal(selectedPhotoImports, 1);
+  assert.equal(context.pendingProfilePhoto, null);
+  assert.equal(context.profile.photo, account.profile.photo);
+  assert.equal(node("#profile-google-photo").checked, false);
+});
+
+test("importação escolhida confirma perfil e envia autorização de liderança", async () => {
+  let sent;
+  const account = { profile: { id: "lider", name: "Lider.Teste", role: "admin", photo: "data:image/jpeg;base64,QUJD" } };
+  const context = {
+    apiUrl: "https://example.test/exec", googleCredential: "google-token",
+    leaderCredentials: async () => ({ leaderToken: "leader-token" }),
+    validProfile: value => !!value, validPersonal: () => true,
+    fetchPersonal: async (url, options) => {
+      sent = JSON.parse(options.body);
+      return { ok: true, json: async () => ({ email: "lider@example.com", account }) };
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(`async ${extract("importSelectedGooglePhoto")}`, context);
+  await context.importSelectedGooglePhoto({ email: "lider@example.com", account });
+  assert.equal(sent.action, "googlePhotoImport");
+  assert.equal(sent.profileId, "lider");
+  assert.equal(sent.leaderToken, "leader-token");
+  await assert.rejects(context.importSelectedGooglePhoto({ email: "outro@example.com", account }), /confirmar a foto/i);
 });
 
 test("acesso não mantido usa armazenamento de sessão para perfil e liderança", () => {

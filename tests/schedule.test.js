@@ -109,7 +109,7 @@ function service(initialFiles = {}, initialSheetRows = []) {
 
 test("Apps Script declara suporte a papéis fixos", () => {
   const api = service();
-  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true, googleRegistration: true, profilePhotos: true });
+  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true, googleRegistration: true, profilePhotos: true, googlePhotoImport: true });
 });
 
 test("Google solicita cadastro antes de criar membro e aceita funções vazias", () => {
@@ -225,6 +225,43 @@ test("foto Google de líder exige autenticação administrativa antes de alterar
   assert.equal(complete.account.profile.photo, "data:image/jpeg;base64,/9j/2Q==");
   assert.equal(complete.needsPhotoImport, false);
   assert.equal(api.getPersonal(leader.name).profile.photo, complete.account.profile.photo);
+});
+
+test("importação solicitada restaura foto removida e preserva foto atual se Google falhar", () => {
+  const api = service();
+  const registered = api.post({ action: "googleRegister", idToken: "token",
+    profile: { name: "Novo.Usuario", instruments: [], vocals: [], photo: "" } });
+  const id = registered.account.profile.id;
+  assert.equal(registered.account.profile.photoRemoved, true);
+  api.setGooglePicture("https://lh3.googleusercontent.com/a/foto=s96-c");
+  assert.match(api.post({ action: "googlePhotoImport", idToken: "token", profileId: "outro" }).error, /não corresponde/i);
+  assert.equal(api.getPhotoFetches(), 0);
+  const restored = api.post({ action: "googlePhotoImport", idToken: "token", profileId: id });
+  assert.equal(restored.account.profile.photo, "data:image/jpeg;base64,/9j/2Q==");
+  assert.equal(api.getPersonal("Novo.Usuario").profile.photoRemoved, undefined);
+  assert.equal(api.getPersonal("Novo.Usuario").profile.photo, restored.account.profile.photo);
+  api.setPhotoStatus(503);
+  const failed = api.post({ action: "googlePhotoImport", idToken: "token", profileId: id });
+  assert.match(failed.photoWarning, /não foi possível/i);
+  assert.equal(api.getPersonal("Novo.Usuario").profile.photo, restored.account.profile.photo);
+  api.setGooglePicture("");
+  assert.match(api.post({ action: "googlePhotoImport", idToken: "token", profileId: id }).photoWarning, /não forneceu/i);
+  assert.equal(api.getPersonal("Novo.Usuario").profile.photo, restored.account.profile.photo);
+});
+
+test("importação solicitada de liderança exige autorização administrativa", () => {
+  const api = service();
+  const leader = { id: "leader", name: "Lider.Teste", role: "admin", instruments: ["Teclado"], vocals: [],
+    email: "novo.usuario@gmail.com", photo: "data:image/jpeg;base64,QUJD" };
+  api.post({ action: "personalProfile", name: leader.name, profile: leader,
+    createOnly: true, password: "test-secret", googleIdToken: "token" });
+  api.setProperty("LEADER_NAME", leader.name);
+  api.setGooglePicture("https://lh3.googleusercontent.com/a/foto=s96-c");
+  assert.match(api.post({ action: "googlePhotoImport", idToken: "token", profileId: leader.id }).error, /acesso exclusivo/i);
+  assert.equal(api.getPhotoFetches(), 0);
+  const token = api.post({ action: "leaderLogin", name: leader.name, password: "test-secret" }).token;
+  const imported = api.post({ action: "googlePhotoImport", idToken: "token", profileId: leader.id, leaderToken: token });
+  assert.equal(imported.account.profile.photo, "data:image/jpeg;base64,/9j/2Q==");
 });
 
 test("migração de fotos não sobrescreve coluna ocupada da planilha", () => {

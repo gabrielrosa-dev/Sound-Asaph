@@ -295,6 +295,8 @@ function openProfile() {
   $("#profile-name").value = existing?.name || "";
   $("#profile-email").value = existing?.email || "";
   resetProfilePhotoEditor(existing);
+  $("#profile-google-photo").checked = false;
+  $("#profile-google-photo-option").hidden = !existing;
   $("#profile-role").value = existing?.role || "member";
   $("#profile-role").value = existing?.role === "admin" ? "admin" : "member";
   $("#profile-role-field").hidden = true;
@@ -321,6 +323,8 @@ function openProfileEditor() {
   $("#profile-name").value = profile.name;
   $("#profile-email").value = profile.email || "";
   resetProfilePhotoEditor(profile);
+  $("#profile-google-photo").checked = false;
+  $("#profile-google-photo-option").hidden = false;
   $("#profile-email").readOnly = false;
   $("#profile-role").value = profile.role === "admin" ? "admin" : "member";
   $("#profile-role-field").hidden = true;
@@ -388,6 +392,21 @@ async function importLeadershipGooglePhoto(verified) {
   return result;
 }
 
+async function importSelectedGooglePhoto(verified) {
+  const credentials = verified.account.profile.role === "member" ? {} : await leaderCredentials(verified.account.profile);
+  const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: "googlePhotoImport", idToken: googleCredential,
+      profileId: verified.account.profile.id, leaderToken: credentials.leaderToken }) });
+  if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+  const result = await response.json();
+  if (result.error) throw new Error(result.error);
+  if (result.email !== verified.email || result.account?.profile?.id !== verified.account.profile.id ||
+      result.account.profile.role !== verified.account.profile.role || !validProfile(result.account.profile) ||
+      !validPersonal(result.account, result.account.profile.name) ||
+      (!result.photoWarning && !result.account.profile.photo)) throw new Error("Não foi possível confirmar a foto do perfil.");
+  return result;
+}
+
 function initGoogleSignIn() {
   if (!googleClientId) return;
   const containers = ["#google-signin-button", "#google-login-button"];
@@ -408,6 +427,8 @@ function initGoogleSignIn() {
           const capabilities = await capabilitiesResponse.json();
           if (capabilities.error) throw new Error(capabilities.error);
           if (capabilities.googleRegistration !== true) throw new Error("Atualize e reimplante o Apps Script para usar o login.");
+          const wantsGooglePhoto = $("#profile-dialog").open && validProfile(profile) && $("#profile-google-photo").checked;
+          if (wantsGooglePhoto && capabilities.googlePhotoImport !== true) throw new Error("Atualize e reimplante o Apps Script para buscar novamente a foto do Google.");
           const result = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
             body: JSON.stringify({ action: "googleLogin", idToken: googleCredential }) });
           if (!result.ok) throw new Error(`O serviço respondeu ${result.status}.`);
@@ -422,16 +443,23 @@ function initGoogleSignIn() {
                 verified.account.profile.email?.toLowerCase() !== verified.email.toLowerCase()) {
               throw new Error("Cadastro inválido. Peça à liderança para revisá-lo.");
             }
-            verified = await importLeadershipGooglePhoto(verified);
+            verified = wantsGooglePhoto ? await importSelectedGooglePhoto(verified) : await importLeadershipGooglePhoto(verified);
             rememberGoogleCredential(verified.account, verified.email, verified.expiresAt);
             profile = { ...profile, email: verified.email, photo: verified.account.profile.photo,
               photoRemoved: verified.account.profile.photoRemoved === true };
             persist(KEYS.profile, profile);
+            if (wantsGooglePhoto && !verified.photoWarning) {
+              profilePhotoReadId++;
+              profilePhotoLoading = false;
+              pendingProfilePhoto = null;
+              $("#profile-photo").value = "";
+              $("#profile-google-photo").checked = false;
+            }
             if (pendingProfilePhoto === null) renderProfileAvatar($("#profile-photo-preview"), profile.name, profile.photo);
             applyProfile();
             $("#profile-email").value = verified.email;
             $("#profile-error").textContent = "";
-            notify(verified.photoWarning || "Conta Google confirmada. Salve as alterações do perfil.", verified.photoWarning ? "warning" : "success");
+            notify(verified.photoWarning || (wantsGooglePhoto ? "Foto do Google atualizada." : "Conta Google confirmada. Salve as alterações do perfil."), verified.photoWarning ? "warning" : "success");
             return;
           }
           persist(KEYS.keepGoogleSession, $("#keep-google-login")?.checked !== false);
@@ -442,6 +470,8 @@ function initGoogleSignIn() {
             $("#profile-email").value = verified.email;
             $("#profile-email").readOnly = true;
             resetProfilePhotoEditor(null);
+            $("#profile-google-photo").checked = false;
+            $("#profile-google-photo-option").hidden = true;
             $("#profile-error").textContent = "";
             $("#profile-role-field").hidden = true;
             $("#switch-account").hidden = true;

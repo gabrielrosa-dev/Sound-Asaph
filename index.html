@@ -9,10 +9,10 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=76">
+  <link rel="stylesheet" href="styles.css?v=77">
   <script src="config.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="app.js?v=76" defer></script>
+  <script src="app.js?v=77" defer></script>
   <title>Sound-Asaph</title>
 </head>
 <body>
@@ -259,8 +259,9 @@
       <label>Seu nome<input id="profile-name" required maxlength="80" autocomplete="name" placeholder="Ana.Silva"></label>
       <label id="profile-role-field" hidden>Tipo de perfil<select id="profile-role"><option value="member">Membro</option><option value="admin">Líder</option></select></label>
       <label>E-mail Google<input id="profile-email" type="email" autocomplete="email" placeholder="nome@gmail.com"></label>
+      <label id="profile-google-photo-option" hidden><input id="profile-google-photo" type="checkbox"> Usar a foto do Google ao confirmar a conta (substitui a foto atual)</label>
       <div id="google-signin-button"></div>
-      <p class="hint">Se a confirmação de segurança expirar, use o botão do Google novamente. Isso não altera o e-mail vinculado.</p>
+      <p class="hint">Para buscar novamente a foto, marque a opção acima e confirme sua conta no botão do Google. Isso não altera o e-mail vinculado.</p>
       <label id="profile-create-new-label" hidden><input id="profile-create-new" type="checkbox"> Criar outro cadastro neste aparelho, sem alterar o cadastro atual</label>
       <p class="hint">Alterar cargos ou acessar como líder ou sublíder exige a senha administrativa.</p>
       <fieldset><legend>Instrumentos <span class="hint">(opcional; escolha quantos precisar)</span></legend>

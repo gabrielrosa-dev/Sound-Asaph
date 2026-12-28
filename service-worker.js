@@ -1,7 +1,7 @@
 "use strict";
 
-const CACHE = "sound-asaph-shell-v76";
-const ASSETS = ["./", "./index.html", "./styles.css?v=76", "./app.js?v=76", "./config.js",
+const CACHE = "sound-asaph-shell-v77";
+const ASSETS = ["./", "./index.html", "./styles.css?v=77", "./app.js?v=77", "./config.js",
   "./manifest.webmanifest", "./icons/icon.svg", "./icons/icon-192.png",
   "./icons/icon-512.png", "./data/songs.json", "./data/folder-songs.json",
   "./data/folder-audio.json", "./data/catalog-overrides.json"];
@@ -15,8 +15,8 @@ self.addEventListener("activate", event => {
     .filter(key => key.startsWith("sound-asaph-shell-") && key !== CACHE)
     .map(key => caches.delete(key))).then(() => caches.open(CACHE)).then(cache => Promise.all([
       cache.add("./index.html"),
-      cache.add("./styles.css?v=76"),
-      cache.add("./app.js?v=76")
+      cache.add("./styles.css?v=77"),
+      cache.add("./app.js?v=77")
     ]))).then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", event => {

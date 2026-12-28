@@ -19,7 +19,7 @@ function doGet(event) {
   try {
     if (event && event.parameter && event.parameter.action === "capabilities") {
       var props = PropertiesService.getScriptProperties();
-      return respond_({ fixedRoles: true, uniqueLeader: !!(props.getProperty("LEADER_ID") || props.getProperty("LEADER_NAME")), multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true, googleRegistration: true, profilePhotos: true });
+      return respond_({ fixedRoles: true, uniqueLeader: !!(props.getProperty("LEADER_ID") || props.getProperty("LEADER_NAME")), multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true, googleRegistration: true, profilePhotos: true, googlePhotoImport: true });
     }
     if (event && event.parameter && event.parameter.action === "audioFile") {
       return respond_({ id: findAudioFile_(event.parameter.path) });
@@ -98,7 +98,7 @@ function doPost(event) {
     lock.waitLock(15000);
     if (!event || !event.postData || event.postData.contents.length > 1000000) throw new Error("Requisição inválida ou grande demais.");
     var body = JSON.parse(event.postData.contents);
-    if (body.action === "googleLogin" || body.action === "googleRegister") {
+    if (body.action === "googleLogin" || body.action === "googleRegister" || body.action === "googlePhotoImport") {
       var googleAccount = verifyGoogleLogin_(body.idToken);
       var accounts = readPersonalAccounts_();
       var account = accounts.find(function (item) {
@@ -107,6 +107,24 @@ function doPost(event) {
       });
       var photoWarning = "";
       if (account && !account.active) throw new Error("Cadastro desativado. Peça à liderança para reativá-lo.");
+      if (body.action === "googlePhotoImport") {
+        if (!account || !account.profile || account.profile.id !== body.profileId) throw new Error("A conta Google não corresponde ao perfil.");
+        if (["admin", "subleader"].indexOf(account.profile.role) >= 0) requireManagerToken_(account, body.leaderToken);
+        try {
+          var requestedPhoto = googleProfilePhoto_(googleAccount.picture);
+          if (!requestedPhoto) photoWarning = "O Google não forneceu uma foto. Você pode enviar uma no perfil.";
+        } catch (photoError) {
+          photoWarning = "Não foi possível importar a foto do Google. Você pode enviar uma no perfil.";
+          console.error(photoWarning + " " + photoError.message);
+        }
+        if (requestedPhoto) {
+          account.profile.photo = requestedPhoto;
+          delete account.profile.photoRemoved;
+          account.version++;
+          writePersonalAccounts_(accounts);
+        }
+        return respond_({ email: googleAccount.email, account: account, expiresAt: googleAccount.expiresAt, photoWarning: photoWarning });
+      }
       if (body.action === "googleRegister") {
         if (account && account.profile) throw new Error("Este e-mail já possui cadastro. Entre novamente.");
         if (!body.profile || !validRegistrationName_(body.profile.name)) throw new Error("Use o formato Nome.Sobrenome para cadastrar seu nome.");
