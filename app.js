@@ -1285,6 +1285,15 @@ async function renderAudio(song) {
   }
 }
 $("#audio-add").addEventListener("click", () => $("#audio-input").click());
+$("#audio-section-toggle").addEventListener("click", () => {
+  const expanded = $("#audio-section-toggle").getAttribute("aria-expanded") === "true";
+  const nextExpanded = !expanded;
+  $("#audio-section-toggle").setAttribute("aria-expanded", String(nextExpanded));
+  $("#audio-section-content").hidden = !nextExpanded;
+  $("#audio-section").classList.toggle("is-expanded", nextExpanded);
+  $("#audio-section-chevron").textContent = nextExpanded ? "⌃" : "⌄";
+  if (nextExpanded && currentSong()) renderAudio(currentSong()).catch(error => notify(`Áudios: ${error.message}`));
+});
 $("#audio-input").addEventListener("change", async event => {
   if (!isManager() || !currentSong()) return;
   if (!event.target.files.length) return;

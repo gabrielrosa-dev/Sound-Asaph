@@ -6,6 +6,15 @@ const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
 
+test("seção de áudios usa acordeão fechado com abertura controlada", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  assert.match(html, /id="audio-section-toggle"[^>]*aria-expanded="false"/);
+  assert.match(html, /id="audio-section-content"[^>]*hidden/);
+  assert.match(source, /\$\("#audio-section-toggle"\)\.addEventListener\("click"/);
+  assert.match(source, /\$\("#audio-section-content"\)\.hidden = !nextExpanded/);
+});
+
 test("áudios locais e publicados exibem identificação e controles apropriados", async () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
   const render = source.match(/async function renderAudio\(song\) \{[\s\S]*?\n\}/);

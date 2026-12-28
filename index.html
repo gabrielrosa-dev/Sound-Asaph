@@ -53,12 +53,21 @@
       </div>
       <div class="song-header"><div><p id="song-artist" class="eyebrow"></p><h1 id="song-title"></h1><p id="key-summary" class="hint"></p></div></div>
       <section id="audio-section" aria-labelledby="audio-title">
-        <div class="audio-section-header">
-          <div><p class="eyebrow">PARA ENSAIAR</p><h2 id="audio-title">Áudios de estudo</h2><p class="hint">Ouça as faixas para se preparar. Áudios adicionados ficam somente neste dispositivo.</p></div>
+        <button id="audio-section-toggle" class="audio-section-toggle" type="button" aria-expanded="false" aria-controls="audio-section-content">
+          <span class="audio-section-heading">
+            <span class="audio-section-icon" aria-hidden="true">♫</span>
+            <span><span class="eyebrow">PARA ENSAIAR</span><strong id="audio-title">Áudios de estudo</strong></span>
+          </span>
+          <span id="audio-section-chevron" class="audio-section-chevron" aria-hidden="true">⌄</span>
+        </button>
+        <div id="audio-section-content" class="audio-section-content" hidden>
+          <div class="audio-section-header">
+          <div><p class="hint">Ouça as faixas para se preparar. Áudios adicionados ficam somente neste dispositivo.</p></div>
           <button id="audio-add" class="subtle admin-only" type="button">＋ Adicionar áudio</button>
           <input id="audio-input" type="file" accept="audio/*,video/mp4" multiple hidden>
+          </div>
+          <div id="audio-list"></div>
         </div>
-        <div id="audio-list"></div>
       </section>
       <div class="toolbar">
         <div class="control"><span>Tom</span><button id="transpose-down" aria-label="Descer tom" type="button">−</button><strong id="current-key">—</strong><button id="transpose-up" aria-label="Subir tom" type="button">＋</button></div>
