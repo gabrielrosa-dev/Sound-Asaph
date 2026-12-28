@@ -1,7 +1,7 @@
 "use strict";
 
-const CACHE = "sound-asaph-shell-v70";
-const ASSETS = ["./", "./index.html", "./styles.css", "./app.js", "./config.js",
+const CACHE = "sound-asaph-shell-v71";
+const ASSETS = ["./", "./index.html", "./styles.css?v=71", "./app.js?v=71", "./config.js",
   "./manifest.webmanifest", "./icons/icon.svg", "./icons/icon-192.png",
   "./icons/icon-512.png", "./data/songs.json", "./data/folder-songs.json",
   "./data/folder-audio.json", "./data/catalog-overrides.json"];
@@ -13,7 +13,11 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys
     .filter(key => key.startsWith("sound-asaph-shell-") && key !== CACHE)
-    .map(key => caches.delete(key)))).then(() => self.clients.claim()));
+    .map(key => caches.delete(key))).then(() => caches.open(CACHE)).then(cache => Promise.all([
+      cache.add("./index.html"),
+      cache.add("./styles.css?v=71"),
+      cache.add("./app.js?v=71")
+    ]))).then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", event => {
   const request = event.request;
