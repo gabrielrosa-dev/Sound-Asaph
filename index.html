@@ -11,6 +11,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css">
   <script src="config.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="app.js" defer></script>
   <title>Sound-Asaph</title>
 </head>
@@ -120,7 +121,7 @@
         </div>
       </div>
       <div id="schedule-panel-dates">
-        <div class="section-title schedule-list-heading"><div><p class="eyebrow">VISÃO DO MÊS</p><h2>Datas e disponibilidade</h2></div></div>
+        <div class="section-title schedule-list-heading"><div><p class="eyebrow">VISÃO DO MÊS</p><h2>Datas e disponibilidade</h2></div><button id="export-schedule-image" class="subtle" type="button">↗ Exportar imagem da escala</button></div>
         <div class="button-row admin-only"><button id="close-voting" class="subtle" type="button">Encerrar votação</button><button id="reopen-expired-voting" class="subtle" type="button" hidden>Reabrir votação</button><button id="generate-schedule" class="subtle" type="button">Gerar sugestão</button><button id="lock-schedule" class="subtle" type="button">Publicar escala</button></div>
         <div id="schedule-dates" class="schedule-list"></div>
       </div>
@@ -198,7 +199,9 @@
       <p class="hint">Use o formato Nome.Sobrenome, por exemplo, Ana.Silva. Para entrar em outro aparelho, informe o mesmo nome. Para um novo perfil, escolha também suas funções.</p>
       <p class="hint">O nome identifica o repertório e os dados podem ser consultados por outras pessoas. Um nome novo renomeia este acesso e mantém o repertório; um nome já cadastrado abre aquele perfil.</p>
       <label>Seu nome<input id="profile-name" required maxlength="80" autocomplete="name" placeholder="Ana.Silva"></label>
-      <label>Tipo de perfil<select id="profile-role"><option value="member">Membro</option><option value="subleader">Sublíder</option><option value="admin">Líder</option></select></label>
+      <label id="profile-role-field" hidden>Tipo de perfil<select id="profile-role"><option value="member">Membro</option><option value="admin">Líder</option></select></label>
+      <label>E-mail Google<input id="profile-email" type="email" autocomplete="email" placeholder="nome@gmail.com"></label>
+      <div id="google-signin-button"></div>
       <label id="profile-create-new-label" hidden><input id="profile-create-new" type="checkbox"> Criar outro cadastro neste aparelho, sem alterar o cadastro atual</label>
       <p class="hint">Alterar cargos ou acessar como líder ou sublíder exige a senha administrativa.</p>
       <fieldset><legend>Instrumentos <span class="hint">(escolha quantos precisar)</span></legend>
@@ -229,7 +232,8 @@
     <form id="admin-user-form" class="dialog-body">
       <div class="dialog-heading"><div><p class="eyebrow">ADMINISTRAÇÃO DA EQUIPE</p><h2 id="admin-user-title">Editar cadastro</h2></div><button class="icon-button" type="button" data-close="admin-user-dialog" aria-label="Fechar">✕</button></div>
       <label>Nome de acesso<input id="admin-user-name" required maxlength="80" placeholder="Ana.Silva"></label>
-      <label>Perfil<select id="admin-user-role"><option value="member">Membro</option><option value="subleader">Sublíder</option><option id="admin-role-leader" value="admin">Líder</option></select></label>
+      <label>E-mail Google<input id="admin-user-email" type="email" autocomplete="email" placeholder="nome@gmail.com"></label>
+      <label>Perfil<select id="admin-user-role"><option value="member">Membro</option><option id="admin-role-leader" value="admin">Líder</option></select></label>
       <fieldset><legend>Instrumentos</legend><div class="choices"><label><input type="checkbox" name="admin-instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="admin-instrument" value="Violão"> Violão</label><label><input type="checkbox" name="admin-instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="admin-instrument" value="Guitarra base"> Guitarra base</label><label><input type="checkbox" name="admin-instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="admin-instrument" value="Bateria"> Bateria</label><label><input type="checkbox" name="admin-instrument" value="Flauta"> Flauta</label></div></fieldset>
       <fieldset><legend>Vocal</legend><div class="choices"><label><input type="checkbox" name="admin-vocal" value="Melodia"> Melodia</label><label><input type="checkbox" name="admin-vocal" value="Contralto"> Contralto</label><label><input type="checkbox" name="admin-vocal" value="Tenor"> Tenor</label></div></fieldset>
       <p id="admin-user-error" class="error" role="alert"></p>

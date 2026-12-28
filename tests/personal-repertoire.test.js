@@ -79,15 +79,15 @@ test("trocar de conta exige cadastro existente e conserva seu papel", async () =
   assert.equal(activated.profile.role, "admin");
 });
 
-test("seleção de cargo no perfil exige senha e mantém o cadastro após erro", async () => {
+test("perfil fixo mantém membro e não permite alteração de cargo no cadastro pessoal", async () => {
   const listener = source.match(/\$\("#profile-form"\)\.addEventListener\("submit", async event => \{[\s\S]*?\n\}\);/);
   assert.ok(listener);
   const member = { id: "m", name: "Pessoa.Teste", role: "member", instruments: ["Teclado"], vocals: [] };
   let account = { profile: member, version: 1, repertoires: {} };
-  let password = "errada";
   const nodes = {
     "#profile-form": { addEventListener: (type, handler) => { nodes.submit = handler; } },
     "#profile-name": { value: member.name },
+    "#profile-email": { value: "" },
     "#profile-role": { value: "subleader", dataset: { changed: "true" } },
     "#profile-create-new": { checked: false },
     "#profile-error": { textContent: "" },
@@ -99,9 +99,8 @@ test("seleção de cargo no perfil exige senha e mantém o cadastro após erro",
     personalBusy: false, personalReadId: 0, instrumentPriority: ["Teclado"], vocalPriority: [],
     validProfile: value => !!value, validRegistrationName: () => true,
     personalName: value => value.toLowerCase(), fetchPersonalAccount: async () => account,
-    ensureLeadershipConfigured: async () => {}, prompt: () => password,
+    ensureLeadershipConfigured: async () => {}, prompt: () => "",
     savePersonalProfile: async (name, next, create, version, existing, suppliedPassword) => {
-      if (suppliedPassword !== "correta") throw new Error("Senha incorreta.");
       account = { ...account, profile: next, version: version + 1 };
       return account;
     },
@@ -113,11 +112,8 @@ test("seleção de cargo no perfil exige senha e mantém o cadastro após erro",
   const submit = () => nodes.submit({ preventDefault() {}, submitter: {} });
   await submit();
   assert.equal(account.profile.role, "member");
-  assert.match(nodes["#profile-error"].textContent, /Senha incorreta/);
-  password = "correta";
-  await submit();
   assert.equal(account.profile.id, member.id);
-  assert.equal(context.profile.role, "subleader");
+  assert.equal(context.profile.role, "member");
   assert.equal(nodes["#profile-dialog"].closed, true);
   assert.equal(nodes["#profile-error"].textContent, "");
 });

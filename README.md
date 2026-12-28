@@ -2,6 +2,17 @@
 
 Catálogo de cifras e escalas para equipes de louvor, feito para celular e tablet. O site funciona no GitHub Pages sem servidor próprio. O Google Apps Script é opcional e necessário somente para **compartilhar escalas** entre aparelhos.
 
+### Conectar login por e-mail do Google
+
+1. No Google Cloud Console, crie um projeto e configure a tela de consentimento OAuth.
+2. Crie uma credencial **OAuth Client ID** do tipo **Aplicativo da Web**.
+3. Adicione o endereço público do GitHub Pages como origem JavaScript autorizada.
+4. Coloque o Client ID em `config.js`, no campo `googleClientId`.
+5. Nas propriedades do Apps Script, crie `GOOGLE_CLIENT_ID` com o mesmo valor.
+6. Reimplante uma nova versão do Apps Script e atualize o site.
+
+Com essa configuração, o perfil pode confirmar o e-mail pelo Google e sincronizá-lo na planilha. Enquanto o Client ID não estiver configurado, o aplicativo continua usando o cadastro por `Nome.Sobrenome`.
+
 ## Publicar no GitHub Pages
 
 1. No GitHub, abra o repositório → **Settings → Pages**.

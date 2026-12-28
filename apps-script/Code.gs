@@ -9,7 +9,8 @@ var PERSONAL_FILE_NAME = "repertorios-pessoais.json";
 var USERS_SHEET_NAME = "Usuarios";
 var USERS_SHEET_HEADERS_V1 = ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)", "ID do perfil", "Repertórios (JSON)"];
 var USERS_SHEET_HEADERS_V2 = USERS_SHEET_HEADERS_V1.concat(["Ativo"]);
-var USERS_SHEET_HEADERS = USERS_SHEET_HEADERS_V2.concat(["Avisos de votação (JSON)"]);
+var USERS_SHEET_HEADERS_V3 = USERS_SHEET_HEADERS_V2.concat(["Avisos de votação (JSON)"]);
+var USERS_SHEET_HEADERS = USERS_SHEET_HEADERS_V3.concat(["E-mail Google"]);
 var INSTRUMENTS = ["Teclado", "Violão", "Guitarra", "Guitarra base", "Baixo", "Bateria", "Flauta"];
 var VOCALS = ["Melodia", "Contralto", "Tenor"];
 
@@ -61,12 +62,28 @@ function findAudioFile_(relativePath) {
   return file.getId();
 }
 
+function verifyGoogleLogin_(idToken) {
+  if (typeof idToken !== "string" || !idToken) throw new Error("Login do Google não enviado.");
+  var clientId = PropertiesService.getScriptProperties().getProperty("GOOGLE_CLIENT_ID");
+  if (!clientId) throw new Error("Configure GOOGLE_CLIENT_ID nas propriedades do script.");
+  var response = UrlFetchApp.fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken), { muteHttpExceptions: true });
+  if (response.getResponseCode() !== 200) throw new Error("Não foi possível verificar o login do Google.");
+  var payload = JSON.parse(response.getContentText());
+  if (payload.aud !== clientId) throw new Error("Login do Google configurado para outro aplicativo.");
+  if (payload.email_verified !== true && payload.email_verified !== "true") throw new Error("O e-mail do Google não foi verificado.");
+  if (["accounts.google.com", "https://accounts.google.com"].indexOf(payload.iss) < 0) throw new Error("Emissor do login inválido.");
+  return { email: String(payload.email).toLowerCase(), name: payload.name ? String(payload.name) : "", googleId: String(payload.sub || "") };
+}
+
 function doPost(event) {
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(15000);
     if (!event || !event.postData || event.postData.contents.length > 1000000) throw new Error("Requisição inválida ou grande demais.");
     var body = JSON.parse(event.postData.contents);
+    if (body.action === "googleLogin") {
+      return respond_(verifyGoogleLogin_(body.idToken));
+    }
     if (body.action === "leaderLogin") {
       if (!uniqueLeaderEnabled_()) throw new Error("Configure LEADER_NAME nas propriedades do script.");
       var loginKey = personalName_(body.name);
@@ -204,6 +221,7 @@ function doPost(event) {
           if (body.schedule[field] === undefined) body.schedule[field] = schedule[field];
         });
         if (body.schedule.sharedSongTransposes === undefined) body.schedule.sharedSongTransposes = schedule.sharedSongTransposes;
+        if (body.schedule.programDetails === undefined) body.schedule.programDetails = schedule.programDetails || {};
         if (body.schedule.rehearsalTimes === undefined) {
           body.schedule.rehearsalTimes = {};
           cleanDates_(body.schedule.dates).forEach(function (date) {
@@ -379,7 +397,7 @@ function publicSchedule_(schedule, memberId) {
   if (typeof memberId === "string" && Object.prototype.hasOwnProperty.call(schedule.availability, memberId)) result.availability[memberId] = schedule.availability[memberId];
   if (typeof memberId === "string" && Object.prototype.hasOwnProperty.call(schedule.availabilityBySession, memberId)) result.availabilityBySession[memberId] = schedule.availabilityBySession[memberId];
   var publishedSongs = Object.create(null);
-  ["assignments", "occupations", "sharedSongs", "sharedSongTransposes", "repertoires"].forEach(function (field) {
+  ["assignments", "occupations", "sharedSongs", "sharedSongTransposes", "repertoires", "programDetails"].forEach(function (field) {
     Object.keys(result[field]).forEach(function (date) {
       var period = schedule.periods[date.slice(0, 7)];
       if (!period || !period.locked) delete result[field][date];
@@ -414,7 +432,7 @@ function removeDates_(schedule, dates) {
       }
     });
   });
-  ["assignments", "occupations", "sharedSongs", "sharedSongTransposes", "rehearsalTimes"].forEach(function (field) {
+  ["assignments", "occupations", "sharedSongs", "sharedSongTransposes", "rehearsalTimes", "programDetails"].forEach(function (field) {
     dates.forEach(function (date) { if (schedule[field]) delete schedule[field][date]; });
   });
 }
@@ -598,6 +616,22 @@ function sanitize_(input) {
     if (specialDates.indexOf(date) < 0 || typeof description !== "string" || description.length > 250) throw new Error("Descrição de data inválida.");
     if (description.trim()) dateDescriptions[date] = description.trim();
   });
+  var programDetails = {};
+  if (input.programDetails !== undefined && (!input.programDetails || typeof input.programDetails !== "object" || Array.isArray(input.programDetails))) throw new Error("Programação inválida.");
+  Object.keys(input.programDetails || {}).forEach(function (date) {
+    if (validDate_(date) !== true) throw new Error("Data da programação inválida.");
+    var day = objectMap_(input.programDetails[date], "Programação");
+    var cleanDay = {};
+    ["morning", "evening"].forEach(function (session) {
+      var values = day[session] || {};
+      if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Programação do turno inválida.");
+      var prelude = typeof values.prelude === "string" ? values.prelude.trim() : "";
+      var postlude = typeof values.postlude === "string" ? values.postlude.trim() : "";
+      if (prelude.length > 250 || postlude.length > 250) throw new Error("Pré-lúdio ou pós-lúdio excede 250 caracteres.");
+      cleanDay[session] = { prelude: prelude, postlude: postlude };
+    });
+    programDetails[date] = cleanDay;
+  });
   if (input.repertoires !== undefined && (!input.repertoires || typeof input.repertoires !== "object" || Array.isArray(input.repertoires))) throw new Error("Repertórios inválidos.");
   Object.keys(input.repertoires || {}).forEach(function (date) {
     var repertoire = input.repertoires[date];
@@ -621,7 +655,8 @@ function sanitize_(input) {
     morningPolicy: true, morningEnabled: input.morningEnabled === true,
     members: members, dates: specialDates, availability: availability, availabilityBySession: availabilityBySession,
     assignments: assignments, occupations: occupations, sharedSongs: sharedSongs, sharedSongTransposes: sharedSongTransposes, songLinks: songLinks,
-    periods: periods, repertoires: repertoires, dateDescriptions: dateDescriptions, rehearsalTimes: rehearsalTimes };
+    periods: periods, repertoires: repertoires, dateDescriptions: dateDescriptions, rehearsalTimes: rehearsalTimes,
+    programDetails: programDetails };
 }
 function personalName_(name) {
   if (typeof name !== "string") throw new Error("Nome de acesso inválido.");
@@ -662,7 +697,8 @@ function readPersonalAccounts_() {
         profile: row[6] ? {
           id: String(row[6]), name: String(row[1]), role: String(row[3]),
           instruments: JSON.parse(String(row[4] || "[]")),
-          vocals: JSON.parse(String(row[5] || "[]"))
+          vocals: JSON.parse(String(row[5] || "[]")),
+          email: String(row[10] || "").trim().toLowerCase()
         } : null,
         active: row[8] !== false
       };
@@ -717,7 +753,11 @@ function cleanPersonalProfile_(profile, key) {
   var member = cleanMember_(profile);
   if (personalName_(member.name) !== key || ["admin", "subleader", "member"].indexOf(profile.role) < 0 ||
       (!member.instruments.length && !member.vocals.length)) throw new Error("Perfil pessoal inválido.");
-  return { id: member.id, name: member.name, role: profile.role, instruments: member.instruments, vocals: member.vocals };
+  var email = typeof profile.email === "string" ? profile.email.trim().toLowerCase() : "";
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("E-mail inválido.");
+  var result = { id: member.id, name: member.name, role: profile.role, instruments: member.instruments, vocals: member.vocals };
+  if (email) result.email = email;
+  return result;
 }
 function updatePersonalRepertoire_(body) {
   var key = personalName_(body.name);
@@ -757,6 +797,11 @@ function updatePersonalRepertoire_(body) {
     if (body.createOnly && account.profile) return account;
     if (!body.createOnly && body.expectedVersion !== account.version) throw new Error("O perfil mudou em outro aparelho. Atualize e tente novamente.");
     var nextProfile = cleanPersonalProfile_(body.profile, key);
+    if (nextProfile.email) {
+      var googleAccount = verifyGoogleLogin_(body.googleIdToken);
+      if (googleAccount.email !== nextProfile.email) throw new Error("O e-mail informado não corresponde ao login do Google.");
+      nextProfile.googleId = googleAccount.googleId;
+    }
     if (account.profile && nextProfile.id !== account.profile.id) throw new Error("Não é permitido alterar o ID do cadastro.");
     if (account.profile && nextProfile.role !== account.profile.role || !account.profile && nextProfile.role !== "member") {
       requireAdminPassword_(body.password);
@@ -815,13 +860,15 @@ function usersSheet_() {
     var isV1 = USERS_SHEET_HEADERS_V1.every(function (header, index) { return headers[index] === header; }) &&
       !headers[8] && !headers[9];
     if (isV1) {
-      sheet.getRange(1, 9, 1, 2).setValues([["Ativo", "Avisos de votação (JSON)"]]);
+      sheet.getRange(1, 9, 1, 3).setValues([["Ativo", "Avisos de votação (JSON)", "E-mail Google"]]);
       if (sheet.getLastRow() > 1) {
         sheet.getRange(2, 9, sheet.getLastRow() - 1, 1)
           .setValues(Array.from({ length: sheet.getLastRow() - 1 }, function () { return [true]; }));
       }
     } else if (USERS_SHEET_HEADERS_V2.every(function (header, index) { return headers[index] === header; }) && !headers[9]) {
       sheet.getRange(1, 10, 1, 1).setValues([["Avisos de votação (JSON)"]]);
+    } else if (USERS_SHEET_HEADERS_V3.every(function (header, index) { return headers[index] === header; }) && !headers[10]) {
+      sheet.getRange(1, 11, 1, 1).setValues([["E-mail Google"]]);
     } else if (USERS_SHEET_HEADERS.some(function (header, index) { return headers[index] !== header; })) {
       throw new Error("A primeira linha da aba Usuarios precisa conter os cabeçalhos do Sound-Asaph.");
     }
@@ -835,7 +882,8 @@ function writePersonalAccounts_(accounts, sheet) {
     return [profile ? profile.name : account.name, profile ? profile.name : account.name, account.version,
       profile ? profile.role : "", JSON.stringify(profile ? profile.instruments : []),
       JSON.stringify(profile ? profile.vocals : []), profile ? profile.id : "",
-      JSON.stringify(account.repertoires || {}), account.active !== false, JSON.stringify(account.votingPromptMonths || [])];
+      JSON.stringify(account.repertoires || {}), account.active !== false, JSON.stringify(account.votingPromptMonths || []),
+      profile && profile.email ? profile.email : ""];
   });
   var previousLastRow = sheet.getLastRow();
   if (rows.length) sheet.getRange(2, 1, rows.length, USERS_SHEET_HEADERS.length).setValues(rows);
@@ -868,7 +916,8 @@ function renamePersonalAccount_(body) {
     name: body.name,
     role: body.profile && body.profile.role,
     instruments: body.profile && body.profile.instruments,
-    vocals: body.profile && body.profile.vocals
+    vocals: body.profile && body.profile.vocals,
+    email: body.profile && body.profile.email
   }, newKey);
   var schedule = readSchedule_();
   var memberIndex = schedule.members.findIndex(function (member) { return member.id === profile.id; });
@@ -918,7 +967,8 @@ function manageAdminUser_(body) {
       name: body.profile.name,
       role: body.profile.role,
       instruments: body.profile.instruments,
-      vocals: body.profile.vocals
+      vocals: body.profile.vocals,
+      email: body.profile.email
     }, newKey);
     var memberIndex = schedule.members.findIndex(function (member) { return member.id === profile.id; });
     if (memberIndex >= 0) {
@@ -961,7 +1011,7 @@ function createAdminUser_(body) {
   if (accounts.some(function (account) { return account.name === key; })) throw new Error("Já existe um cadastro ou repertório com esse nome.");
   if (accounts.length >= 1000) throw new Error("Limite de repertórios pessoais atingido.");
   var profile = cleanPersonalProfile_({ id: Utilities.getUuid(), name: body.profile.name, role: "member",
-    instruments: body.profile.instruments, vocals: body.profile.vocals }, key);
+    instruments: body.profile.instruments, vocals: body.profile.vocals, email: body.profile.email }, key);
   var account = { name: key, version: 1, profile: profile, active: true, repertoires: {} };
   accounts.push(account);
   writePersonalAccounts_(accounts);

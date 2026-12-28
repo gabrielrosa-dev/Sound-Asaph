@@ -21,7 +21,8 @@ const CHORD = /\[([A-G](?:#|b)?(?:[^/\]\s]+)?(?:\/[A-G](?:#|b)?)?)\]/g;
 const KEY = /^[A-G](?:#|b)?(?:m|min|maj|sus|dim|aug)?$/;
 const apiUrl = (window.SOUND_ASAPH_CONFIG || {}).scheduleApiUrl || "";
 const driveAudioEnabled = (window.SOUND_ASAPH_CONFIG || {}).driveAudioEnabled === true;
-const emptySchedule = () => ({ version: 0, morningEnabled: false, members: [], dates: [], availability: {}, availabilityBySession: {}, assignments: {}, occupations: {}, sharedSongs: {}, sharedSongTransposes: {}, songLinks: {}, periods: {}, repertoires: {}, dateDescriptions: {}, rehearsalTimes: {} });
+const googleClientId = (window.SOUND_ASAPH_CONFIG || {}).googleClientId || "";
+const emptySchedule = () => ({ version: 0, morningEnabled: false, members: [], dates: [], availability: {}, availabilityBySession: {}, assignments: {}, occupations: {}, sharedSongs: {}, sharedSongTransposes: {}, songLinks: {}, periods: {}, repertoires: {}, dateDescriptions: {}, rehearsalTimes: {}, programDetails: {} });
 
 let profile = readStored(KEYS.profile, null);
 let localSongs = readStored(KEYS.local, []);
@@ -83,6 +84,7 @@ let scheduleSupportsSharedKeys = !apiUrl;
 let scheduleSupportsPersonalSync = !apiUrl;
 let scheduleSupportsMorningPolicy = !apiUrl;
 let toastTimer;
+let googleCredential = "";
 
 function readStored(key, fallback) {
   try {
@@ -118,6 +120,7 @@ function validProfile(value) {
     ["member", "admin", "subleader"].includes(value.role) && Array.isArray(value.instruments) &&
     value.instruments.every(item => INSTRUMENTS.includes(item)) &&
     Array.isArray(value.vocals) && value.vocals.every(item => VOCALS.includes(item)) &&
+    (value.email === undefined || (typeof value.email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email))) &&
     (value.instruments.length > 0 || value.vocals.length > 0);
 }
 
@@ -161,7 +164,10 @@ function showPage(name) {
 function openProfile() {
   const existing = validProfile(profile) ? profile : null;
   $("#profile-name").value = existing?.name || "";
+  $("#profile-email").value = existing?.email || "";
   $("#profile-role").value = existing?.role || "member";
+  $("#profile-role").value = existing?.role === "admin" ? "admin" : "member";
+  $("#profile-role-field").hidden = true;
   $("#profile-role").dataset.changed = "";
   $("#switch-account").hidden = !existing;
   $("#profile-create-new-label").hidden = !existing;
@@ -174,6 +180,33 @@ function openProfile() {
   $("#cancel-profile").hidden = !existing;
   $("#profile-error").textContent = "";
   if (!$("#profile-dialog").open) $("#profile-dialog").showModal();
+  setTimeout(initGoogleSignIn, 100);
+}
+
+function initGoogleSignIn() {
+  if (!googleClientId) return;
+  const container = $("#google-signin-button");
+  if (!container || typeof google !== "object" || !google.accounts?.id) return;
+  google.accounts.id.initialize({
+    client_id: googleClientId,
+    callback: response => {
+      try {
+        googleCredential = response.credential;
+        const payload = JSON.parse(decodeURIComponent(escape(atob(response.credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")))));
+        if (!payload.email) throw new Error("O Google não informou o e-mail.");
+        $("#profile-email").value = String(payload.email).toLower();
+        if (!$("#profile-name").value.trim() && typeof payload.name === "string") {
+          const parts = payload.name.trim().split(/\s+/).filter(Boolean);
+          if (parts.length >= 2) $("#profile-name").value = `${parts[0]}.${parts[parts.length - 1]}`;
+        }
+        notify("E-mail do Google conectado ao cadastro.");
+      } catch (error) {
+        notify(`Não foi possível conectar o Google: ${error.message}`, "error");
+      }
+    }
+  });
+  container.replaceChildren();
+  google.accounts.id.renderButton(container, { theme: "outline", size: "large", width: 280, text: "continue_with", locale: "pt-BR" });
 }
 
 function renderPriorities() {
@@ -254,6 +287,7 @@ function clearLeaderSession(accountProfile = profile) {
     localStorage.removeItem(leaderTokenKey(accountProfile.id));
     leaderUnlocked = false;
     applyProfile();
+    setTimeout(initGoogleSignIn, 500);
   }
 }
 
@@ -297,6 +331,12 @@ $("#profile-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (personalBusy) { $("#profile-error").textContent = "Aguarde a operação do repertório terminar."; return; }
   const name = $("#profile-name").value.trim();
+  const emailNode = $("#profile-email");
+  const email = emailNode?.value?.trim().toLowerCase() || "";
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    $("#profile-error").textContent = "Informe um e-mail válido.";
+    return;
+  }
   const sameExistingName = validProfile(profile) && personalName(profile.name) === personalName(name);
   if ((!validRegistrationName(name) && !sameExistingName) || /[\u0000-\u001f\u007f]/.test(name)) {
     $("#profile-error").textContent = "Use o formato Nome.Sobrenome, por exemplo, Ana.Silva.";
@@ -318,11 +358,10 @@ $("#profile-form").addEventListener("submit", async event => {
       }
       if (switching && validProfile(profile) && !account.profile && !creatingAnother) {
         const source = await fetchPersonalAccount(profile.name);
-        if ($("#profile-role").value !== source.profile.role) throw new Error("Altere o nome e o cargo em operações separadas.");
         next = {
           ...source.profile,
           name,
-          role: $("#profile-role").value,
+          email,
           instruments: [...instrumentPriority],
           vocals: [...vocalPriority]
         };
@@ -333,10 +372,11 @@ $("#profile-form").addEventListener("submit", async event => {
       } else {
         next = switching && account.profile ? {
           ...account.profile,
-          role: $("#profile-role").dataset.changed ? $("#profile-role").value : account.profile.role
+          name,
+          email
         } : {
           id: account.profile?.id || (switching ? crypto.randomUUID() : profile.id),
-          name, role: $("#profile-role").value, instruments: [...instrumentPriority], vocals: [...vocalPriority]
+          name, email, role: "member", instruments: [...instrumentPriority], vocals: [...vocalPriority]
         };
       }
       if (!validProfile(next)) throw new Error("Informe seu nome e pelo menos um instrumento ou vocal para criar o perfil.");
@@ -1160,7 +1200,8 @@ function normalizeSchedule(value) {
     periods: value.periods && typeof value.periods === "object" ? value.periods : {},
     repertoires: value.repertoires && typeof value.repertoires === "object" ? value.repertoires : {},
     dateDescriptions: value.dateDescriptions && typeof value.dateDescriptions === "object" ? value.dateDescriptions : {},
-    rehearsalTimes: value.rehearsalTimes && typeof value.rehearsalTimes === "object" ? value.rehearsalTimes : {}
+    rehearsalTimes: value.rehearsalTimes && typeof value.rehearsalTimes === "object" ? value.rehearsalTimes : {},
+    programDetails: value.programDetails && typeof value.programDetails === "object" ? value.programDetails : {}
   };
 }
 schedule = normalizeSchedule(schedule);
@@ -1246,7 +1287,7 @@ async function savePersonalProfile(name, next, createOnly, expectedVersion, exis
   }
   const credentials = existingProfile && existingProfile.role !== "member" ? await leaderCredentials(existingProfile, password) : {};
   const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action: "personalProfile", name: personalName(name), profile: next, createOnly, expectedVersion, password, ...credentials }) });
+    body: JSON.stringify({ action: "personalProfile", name: personalName(name), profile: next, createOnly, expectedVersion, password, googleIdToken: googleCredential, ...credentials }) });
   if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
   const result = await response.json();
   if (result.error) {
@@ -1804,11 +1845,13 @@ function createScheduleSuggestion(month) {
       const candidates = schedule.members.filter(member =>
         (schedule.availabilityBySession[member.id]?.[session] || []).includes(date));
       const selected = new Map();
+      const usedRoles = new Set();
       for (const [roles, field] of [[INSTRUMENTS, "instrument"], [VOCALS, "vocal"]]) {
         const availableRoles = roles.filter(role => candidates.some(member => memberRoles(member).includes(role)));
         availableRoles.sort((a, b) => candidates.filter(member => memberRoles(member).includes(a)).length -
           candidates.filter(member => memberRoles(member).includes(b)).length);
         for (const role of availableRoles) {
+          if (usedRoles.has(role)) continue;
           const eligible = candidates.filter(member => !selected.get(member.id)?.[field] && memberRoles(member).includes(role))
             .sort((a, b) => rolePriority(a, role) - rolePriority(b, role) ||
               counts[a.id] - counts[b.id] || a.name.localeCompare(b.name, "pt-BR"));
@@ -1819,6 +1862,7 @@ function createScheduleSuggestion(month) {
             counts[member.id]++;
           }
           selected.get(member.id)[field] = role;
+          usedRoles.add(role);
         }
       }
       occupations[date][session] = [...selected.values()];
@@ -1876,10 +1920,9 @@ function renderScheduleSuggestion(suggestion) {
         const people = element("div", "suggestion-people");
         for (const item of entries) {
           const person = element("div", "suggestion-person");
-          person.append(element("strong", "suggestion-person-name", members.get(item.memberId)?.name || "Cadastro não encontrado"));
-          const roles = element("div", "suggestion-person-roles");
-          for (const role of [item.instrument, item.vocal].filter(Boolean)) roles.append(element("span", "suggestion-role", role));
-          person.append(roles);
+          const memberName = members.get(item.memberId)?.name || "Cadastro não encontrado";
+          const rolesText = [item.instrument, item.vocal].filter(Boolean).join(", ");
+          person.append(element("strong", "suggestion-person-name", `${memberName}${rolesText ? ` - ${rolesText}` : ""}`));
           people.append(person);
         }
         turn.append(people);
@@ -2005,11 +2048,49 @@ function renderProgramEditor(date, session) {
   const box = element("div", "program-editor");
   box.append(element("strong", "", "Músicas do turno"));
   if (!scheduleSupportsSharedKeys) box.append(element("p", "hint", "Atualize e reimplante o Apps Script para salvar os tons da escala."));
+  const details = schedule.programDetails?.[date]?.[session] || { prelude: "", postlude: "" };
+  const prelude = document.createElement("input");
+  const postlude = document.createElement("input");
+  prelude.type = postlude.type = "text";
+  prelude.maxLength = postlude.maxLength = 250;
+  prelude.placeholder = "Ex.: mensagem de abertura";
+  postlude.placeholder = "Ex.: aviso e oração";
+  prelude.value = details.prelude || "";
+  postlude.value = details.postlude || "";
+  prelude.setAttribute("aria-label", `Pré-lúdio de ${dateLabel(date)} ${session === "morning" ? "manhã" : "noite"}`);
+  postlude.setAttribute("aria-label", `Pós-lúdio de ${dateLabel(date)} ${session === "morning" ? "manhã" : "noite"}`);
+  const preludeLabel = element("label", "", "Pré-lúdio");
+  const postludeLabel = element("label", "", "Pós-lúdio");
+  preludeLabel.append(prelude);
+  postludeLabel.append(postlude);
+  box.append(preludeLabel, postludeLabel);
+  box.append(button("Salvar pré-lúdio e pós-lúdio", "subtle", async event => {
+    await runScheduleAction(event.currentTarget, "Salvando programação…", "Pré-lúdio e pós-lúdio salvos.",
+      () => saveAdmin(next => {
+        const day = next.programDetails[date] || { morning: { prelude: "", postlude: "" }, evening: { prelude: "", postlude: "" } };
+        day[session] = { prelude: prelude.value.trim(), postlude: postlude.value.trim() };
+        next.programDetails[date] = day;
+      }));
+  }));
   const ids = schedule.sharedSongs[date]?.[session] || [];
-  for (const id of ids) {
+  for (const [songIndex, id] of ids.entries()) {
     const song = songs.find(item => item.id === id);
     const item = element("div", "program-song");
     item.append(element("strong", "", song?.title || `Música indisponível (${id})`));
+    if (songIndex > 0) item.append(button("↑ Subir", "subtle", async event => {
+      await runScheduleAction(event.currentTarget, "Reordenando…", "Ordem atualizada.",
+        () => saveAdmin(next => {
+          const list = next.sharedSongs[date][session];
+          [list[songIndex - 1], list[songIndex]] = [list[songIndex], list[songIndex - 1]];
+        }));
+    }));
+    if (songIndex < ids.length - 1) item.append(button("↓ Descer", "subtle", async event => {
+      await runScheduleAction(event.currentTarget, "Reordenando…", "Ordem atualizada.",
+        () => saveAdmin(next => {
+          const list = next.sharedSongs[date][session];
+          [list[songIndex], list[songIndex + 1]] = [list[songIndex + 1], list[songIndex]];
+        }));
+    }));
     const keyLabel = element("label", "", "Tom da escala");
     const keySelect = document.createElement("select");
     keySelect.setAttribute("aria-label", `Tom de ${song?.title || id} em ${dateLabel(date)} ${session === "morning" ? "manhã" : "noite"}`);
@@ -2089,10 +2170,11 @@ function renderSchedule() {
   const members = new Map(schedule.members.map(member => [member.id, member]));
   const list = $("#schedule-dates");
   list.replaceChildren();
-  const visibleDates = scheduleDates(month).filter(date => date >= today());
-  if (!visibleDates.length) list.append(element("p", "hint", "Não há datas a partir de hoje neste mês."));
+  const visibleDates = scheduleDates(month);
+  if (!visibleDates.length) list.append(element("p", "hint", "Não há datas cadastradas neste mês."));
   for (const date of visibleDates) {
     const row = element("div", "schedule-day");
+    if (date < today() && row.classList) row.classList.add("is-past");
     const specialDate = schedule.dates.includes(date);
     if (specialDate) row.classList.add("is-special");
     const header = element("div", "schedule-day-header");
@@ -2298,6 +2380,7 @@ function openAdminUserEditor(user = null) {
   adminUserBeingEdited = user;
   $("#admin-user-title").textContent = user ? "Editar cadastro" : "Cadastrar membro";
   $("#admin-user-name").value = user?.profile.name || "";
+  $("#admin-user-email").value = user?.profile.email || "";
   $("#admin-user-role").value = user?.profile.role || "member";
   $("#admin-role-leader").disabled = false;
   $("#admin-user-role").disabled = !user || profile?.role !== "admin";
@@ -2309,6 +2392,11 @@ function openAdminUserEditor(user = null) {
 $("#admin-user-form").addEventListener("submit", async event => {
   event.preventDefault();
   const name = $("#admin-user-name").value.trim();
+  const email = $("#admin-user-email").value.trim().toLowerCase();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    $("#admin-user-error").textContent = "Informe um e-mail válido.";
+    return;
+  }
   const instruments = $$("[name=admin-instrument]:checked").map(input => input.value);
   const vocals = $$("[name=admin-vocal]:checked").map(input => input.value);
   if (!validRegistrationName(name)) {
@@ -2323,8 +2411,8 @@ $("#admin-user-form").addEventListener("submit", async event => {
     try {
       const result = await postAdmin(adminUserBeingEdited ? {
         action: "adminUpdateUser", name: adminUserBeingEdited.name, expectedVersion: adminUserBeingEdited.version,
-        profile: { ...adminUserBeingEdited.profile, name, role: $("#admin-user-role").value, instruments, vocals }
-      } : { action: "adminCreateUser", profile: { name, instruments, vocals } });
+        profile: { ...adminUserBeingEdited.profile, name, email, role: $("#admin-user-role").value, instruments, vocals }
+      } : { action: "adminCreateUser", profile: { name, email, instruments, vocals } });
       if (profile?.id === result.user.profile.id) {
         profile = result.user.profile;
         persist(KEYS.profile, profile);
@@ -2555,7 +2643,8 @@ function scheduleMessage(month, session) {
       lines.push("", "Integrantes:");
       for (const item of entries) {
         const member = members.get(item.memberId);
-        lines.push(`* ${member?.name || "Cadastro não encontrado"}: ${[item.instrument, item.vocal].filter(Boolean).join(" + ")}`);
+        const rolesText = [item.instrument, item.vocal].filter(Boolean).join(", ");
+        lines.push(`* ${member?.name || "Cadastro não encontrado"}${rolesText ? ` - ${rolesText}` : ""}`);
       }
     }
     const ids = schedule.sharedSongs[date]?.[session] || [];
@@ -2567,6 +2656,13 @@ function scheduleMessage(month, session) {
         const links = schedule.songLinks[id] || {};
         lines.push(`${index + 1}. ${song?.title || `Música indisponível (${id})`}`, `YouTube: ${links.youtube || "______"}`, `Slides: ${links.slides || "______"}`);
       });
+    }
+    const details = schedule.programDetails?.[date]?.[session];
+    if (details?.prelude) lines.push(`Pré-lúdio: ${details.prelude}`);
+    if (details?.postlude) lines.push(`Pós-lúdio: ${details.postlude}`);
+    if (typeof location === "object") {
+      const deepLink = `${location.origin}${location.pathname}#date=${encodeURIComponent(date)}&session=${session}`;
+      lines.push(`Abrir escala: ${deepLink}`);
     }
     lines.push("", separator);
   }
@@ -2582,6 +2678,88 @@ async function copySchedule(session) {
 $("#copy-schedule-morning").addEventListener("click", () => copySchedule("morning"));
 $("#copy-schedule-evening").addEventListener("click", () => copySchedule("evening"));
 $("#feature-schedule").addEventListener("click", () => showPage("schedule"));
+
+function exportScheduleImage(month) {
+  if (!schedule.periods[month]?.locked) { notify("Publique a escala antes de exportar a imagem.", "warning"); return; }
+  const canvas = document.createElement("canvas");
+  canvas.width = 1080;
+  canvas.height = 1350;
+  const ctx = canvas.getContext("2d");
+  const gradient = ctx.createLinearGradient(0, 0, 1080, 1350);
+  gradient.addColorStop(0, "#17182a");
+  gradient.addColorStop(1, "#302d59");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.font = "800 54px system-ui";
+  const monthName = new Date(`${month}-01T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }).toLocaleUpperCase("pt-BR");
+  ctx.fillText("ESCALA DE LOUVOR", 70, 100);
+  ctx.fillStyle = "#c4b8ff";
+  ctx.font = "700 34px system-ui";
+  ctx.fillText(monthName, 70, 155);
+
+  const members = new Map(schedule.members.map(member => [member.id, member]));
+  const dates = scheduleDates(month).filter(date => schedule.periods[month]?.locked);
+  let y = 220;
+  ctx.textAlign = "left";
+  for (const date of dates) {
+    if (y > 1230) break;
+    const parsed = new Date(`${date}T12:00:00`);
+    const dateText = parsed.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" });
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "800 27px system-ui";
+    ctx.fillText(dateText.toLocaleUpperCase("pt-BR"), 70, y);
+    y += 38;
+    for (const session of ["morning", "evening"]) {
+      if (!sessionEnabled(date, session)) continue;
+      const entries = schedule.occupations[date]?.[session] || [];
+      const label = session === "morning" ? "MANHÃ" : "NOITE";
+      ctx.fillStyle = "#c4b8ff";
+      ctx.font = "700 21px system-ui";
+      ctx.fillText(label, 90, y);
+      ctx.fillStyle = "#f4f3fa";
+      ctx.font = "500 21px system-ui";
+      const people = entries.length
+        ? entries.map(item => {
+            const member = members.get(item.memberId);
+            return `${member?.name || "Cadastro não encontrado"}${[item.instrument, item.vocal].filter(Boolean).length ? " - " + [item.instrument, item.vocal].filter(Boolean).join(", ") : ""}`;
+          }).join("  •  ")
+        : "A definir";
+      const lines = people.match(/.{1,72}(\s|$)/g) || [people];
+      lines.forEach((line, lineIndex) => ctx.fillText(line.trim(), 210, y + lineIndex * 26));
+      y += Math.max(34, lines.length * 26);
+    }
+    const songIds = [...new Set(["morning", "evening"].flatMap(session =>
+      sessionEnabled(date, session) ? (schedule.sharedSongs[date]?.[session] || []) : []))];
+    if (songIds.length) {
+      ctx.fillStyle = "#c4b8ff";
+      ctx.font = "700 21px system-ui";
+      ctx.fillText("MÚSICAS", 90, y);
+      ctx.fillStyle = "#f4f3fa";
+      ctx.font = "500 19px system-ui";
+      const songText = songIds.map((id, index) => {
+        const song = songs.find(item => item.id === id);
+        return `${index + 1}. ${song?.title || "Música indisponível"}`;
+      }).join("  •  ");
+      const songLines = songText.match(/.{1,72}(\s|$)/g) || [songText];
+      songLines.forEach((line, lineIndex) => ctx.fillText(line.trim(), 210, y + lineIndex * 24));
+      y += Math.max(34, songLines.length * 24);
+    }
+    y += 18;
+  }
+  canvas.toBlob(blob => {
+    if (!blob) { notify("Não foi possível gerar a imagem.", "error"); return; }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `escala-${month}.png`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notify("Imagem da escala gerada.");
+  }, "image/png");
+}
+$("#export-schedule-image").addEventListener("click", () => exportScheduleImage($("#schedule-month").value));
 
 function refreshNextServiceCard() {
   if (!validProfile(profile)) {
@@ -2612,6 +2790,19 @@ async function start() {
   document.body.classList.toggle("stage", savedTheme === true);
   $("#theme-button").setAttribute("aria-pressed", String(savedTheme === true));
   $("#schedule-month").value = today().slice(0, 7);
+  if (typeof location === "object" && location.hash) {
+    const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
+    const linkedDate = hash.get("date");
+    const linkedSession = hash.get("session");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(linkedDate || "") && ["morning", "evening"].includes(linkedSession)) {
+      $("#repertoire-date").value = linkedDate;
+      repertoireSession = linkedSession;
+      $("#schedule-month").value = linkedDate.slice(0, 7);
+      updateRepertoireSessions(linkedDate);
+      repertoireReturnToSchedule = false;
+      showPage("repertoire");
+    }
+  }
   const nextSunday = new Date();
   nextSunday.setDate(nextSunday.getDate() + (7 - nextSunday.getDay()) % 7);
   const nextSundayValue = `${nextSunday.getFullYear()}-${String(nextSunday.getMonth() + 1).padStart(2, "0")}-${String(nextSunday.getDate()).padStart(2, "0")}`;

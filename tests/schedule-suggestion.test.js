@@ -16,6 +16,11 @@ function functionSource(name) {
 function node(tag, className = "", textContent = "") {
   return {
     tag, className, textContent, children: [], dataset: {}, attributes: {},
+    classList: {
+      values: new Set(),
+      add(value) { this.values.add(value); },
+      contains(value) { return this.values.has(value); }
+    },
     get childElementCount() { return this.children.length; },
     append(...children) { this.children.push(...children); },
     replaceChildren() { this.children = []; },
@@ -171,7 +176,7 @@ test("mensagem para WhatsApp segue o formato com músicas, links e espaços vazi
     "ESCALA DE LOUVOR — DEZEMBRO/2026", "Período: Noite", "", "━━━━━━━━━━━━━━",
     "", "1º DOMINGO | 06/12", "Ensaio: 11h20", "Integrantes: A definir", "Músicas: A definir",
     "", "━━━━━━━━━━━━━━", "", "QUINTA-FEIRA | 24/12", "Ensaio: 18h20", "",
-    "Integrantes:", "* Ana.Silva: Violão + Melodia", "", "Música:", "", "1. Canção",
+    "Integrantes:", "* Ana.Silva - Violão, Melodia", "", "Música:", "", "1. Canção",
     "YouTube: https://example.com/video", "Slides: ______", "", "━━━━━━━━━━━━━━"
   ].join("\n"));
 });
@@ -200,8 +205,7 @@ test("prévia mostra apenas turnos previstos e separa pessoas e funções", () =
   assert.equal(header.children[1].textContent, "Data especial");
   assert.equal(turns.children.length, 1);
   const person = turns.children[0].children[1].children[0];
-  assert.equal(person.children[0].textContent, "Ana.Silva");
-  assert.deepEqual(person.children[1].children.map(role => role.textContent), ["Violão", "Melodia"]);
+  assert.equal(person.children[0].textContent, "Ana.Silva - Violão, Melodia");
 });
 
 test("escala mostra apenas ocupações preenchidas e nomes de cada pessoa", () => {
@@ -326,7 +330,11 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   function element(tag, className = "", textContent = "") {
     return {
       tag, className, textContent, children: [], attributes: {}, listeners: {}, hidden: false,
-      classList: { add() {} },
+      classList: {
+        values: new Set(),
+        add(value) { this.values.add(value); },
+        contains(value) { return this.values.has(value); }
+      },
       append(...children) { this.children.push(...children); },
       replaceChildren() { this.children = []; },
       setAttribute(name, value) { this.attributes[name] = value; },
@@ -420,12 +428,13 @@ test("cartões ocultam participantes até o clique e preservam abertura ao atual
   assert.equal(published.children.find(child => child.className === "schedule-day-details").hidden, false);
   context.today = () => "2026-12-24";
   context.renderSchedule();
-  assert.equal(list.children.length, 1);
-  assert.equal(list.children[0].children[0].children[0].children[0].children[0].textContent, "2026-12-24");
+  assert.equal(list.children.length, 2);
+  assert.equal(list.children[0].classList?.contains("is-past"), true);
+  assert.equal(list.children[1].children[0].children[0].children[0].children[0].textContent, "2026-12-24");
   assert.deepEqual(context.schedule.dates, ["2026-12-24"]);
   context.today = () => "2026-12-25";
   context.renderSchedule();
-  assert.match(list.children[0].textContent, /Não há datas/);
+  assert.equal(list.children.length, 2);
   context.schedule.periods["2026-12"] = { start: "2026-12-01", end: "2026-12-24", locked: false, votingClosed: false };
   context.renderSchedule();
   assert.equal(nodes["#reopen-expired-voting"].hidden, false);
