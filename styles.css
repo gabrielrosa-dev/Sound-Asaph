@@ -965,32 +965,18 @@ button.is-loading:disabled { opacity: .8; }
 }
 .category-filters button {
   border: 1px solid transparent;
-  background: var(--surface);
-  color: var(--muted);
+  background: var(--soft);
+  color: var(--accent);
   box-shadow: 0 4px 14px #29214d08;
 }
-.category-filters button:nth-child(1).active {
-  background: linear-gradient(135deg, var(--accent), #8069e4);
-  color: #fff;
-}
-.category-filters button:nth-child(2) {
-  color: var(--teal);
-  background: var(--teal-soft);
-}
-.category-filters button:nth-child(3) {
-  color: var(--accent);
-  background: var(--soft);
-}
-.category-filters button:nth-child(4) {
-  color: var(--coral);
-  background: var(--coral-soft);
-}
-.category-filters button:nth-child(5) {
-  color: var(--warning);
-  background: var(--warning-soft);
-}
 .category-filters button.active {
+  background: #6752c9;
+  color: #fff;
   box-shadow: 0 7px 18px #6752c928;
+}
+body.stage .category-filters button.active {
+  background: #c4b8ff;
+  color: #171326;
 }
 .team-tool,
 .team-icon-action {
