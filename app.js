@@ -462,10 +462,16 @@ function rebuildCatalog() {
     .sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));
 }
 
+function matchesCatalogCategory(song, category) {
+  if (category === "all") return true;
+  if (category === "repertorio") return !["hinario", "preparacao", "datas-especiais"].includes(song.category);
+  return song.category === category;
+}
+
 function renderCatalog() {
   const query = normalizeText($("#search").value.trim());
   const visible = uniqueCatalogSongs(songs.filter(song => normalizeText(`${song.title} ${song.artist || ""}`).includes(query) &&
-    (catalogCategory === "all" || song.category === catalogCategory)));
+    matchesCatalogCategory(song, catalogCategory)));
   $("#song-count").textContent = `· ${visible.length}`;
   const list = $("#song-list");
   list.replaceChildren();

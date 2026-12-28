@@ -13,6 +13,19 @@ function functionSource(name) {
   return match[0];
 }
 
+test("filtro Músicas inclui apenas categorias fora do hinário, preparação e datas especiais", () => {
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(functionSource("matchesCatalogCategory"), context);
+
+  assert.equal(context.matchesCatalogCategory({ category: "repertorio" }, "repertorio"), true);
+  assert.equal(context.matchesCatalogCategory({ category: "ADORACAO" }, "repertorio"), true);
+  assert.equal(context.matchesCatalogCategory({ category: "hinario" }, "repertorio"), false);
+  assert.equal(context.matchesCatalogCategory({ category: "preparacao" }, "repertorio"), false);
+  assert.equal(context.matchesCatalogCategory({ category: "datas-especiais" }, "repertorio"), false);
+  assert.equal(context.matchesCatalogCategory({ category: "hinario" }, "all"), true);
+});
+
 test("catálogo reúne títulos exatamente iguais e prioriza a versão com cifra", () => {
   const context = {
     CHORD: /\[([A-G](?:#|b)?(?:[^/\]\s]+)?(?:\/[A-G](?:#|b)?)?)\]/g,
