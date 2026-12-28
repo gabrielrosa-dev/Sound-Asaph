@@ -797,6 +797,19 @@ $("#cancel-profile").addEventListener("click", () => {
   }
 });
 $("#profile-button").addEventListener("click", openProfile);
+$("#account-dialog").addEventListener("click", event => {
+  const dialog = $("#account-dialog");
+  if (event.target !== dialog) return;
+  const bounds = dialog.getBoundingClientRect();
+  if (event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+});
+$("#account-dialog").addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    $("#account-dialog").close();
+  }
+});
 $("#edit-profile").addEventListener("click", () => {
   $("#account-dialog").close();
   openProfileEditor();

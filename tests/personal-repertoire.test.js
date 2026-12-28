@@ -13,6 +13,34 @@ function extract(name) {
   return found[0];
 }
 
+test("janela da conta fecha ao clicar fora, sem fechar por cliques internos", () => {
+  const listener = source.match(/\$\("#account-dialog"\)\.addEventListener\("click", event => \{[\s\S]*?\n\}\);/);
+  assert.ok(listener);
+  let handler;
+  let closed = 0;
+  const dialog = {
+    addEventListener: (type, callback) => { handler = callback; },
+    getBoundingClientRect: () => ({ left: 100, right: 400, top: 100, bottom: 300 }),
+    close: () => { closed++; }
+  };
+  vm.runInNewContext(listener[0], { $: () => dialog });
+  handler({ target: {}, clientX: 50, clientY: 50 });
+  handler({ target: dialog, clientX: 200, clientY: 200 });
+  assert.equal(closed, 0);
+  handler({ target: dialog, clientX: 50, clientY: 200 });
+  handler({ target: dialog, clientX: 200, clientY: 350 });
+  assert.equal(closed, 2);
+  const keyboard = source.match(/\$\("#account-dialog"\)\.addEventListener\("keydown", event => \{[\s\S]*?\n\}\);/);
+  assert.ok(keyboard);
+  vm.runInNewContext(keyboard[0], { $: () => dialog });
+  let prevented = false;
+  handler({ key: "Enter", preventDefault() { prevented = true; } });
+  assert.equal(closed, 2);
+  handler({ key: "Escape", preventDefault() { prevented = true; } });
+  assert.equal(closed, 3);
+  assert.equal(prevented, true);
+});
+
 test("perfil membro criado pelo Google pode acessar sem instrumentos ou vocais", () => {
   const context = { INSTRUMENTS: ["Violão"], VOCALS: ["Melodia"] };
   vm.createContext(context);
