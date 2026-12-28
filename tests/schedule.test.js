@@ -64,6 +64,7 @@ function service(initialFiles = {}, initialSheetRows = []) {
       getProperty: key => properties.get(key) || null,
       setProperty: (key, value) => properties.set(key, value)
     }) },
+    GmailApp: { sendEmail: (recipient, subject, body, options) => contents.set(`invite:${recipient}`, { subject, body, options }) },
     DriveApp: { getFolderById: () => folder },
     SpreadsheetApp: { openById: () => spreadsheet, flush: () => {} },
     Utilities: { formatDate: () => "2026-12-01", getUuid: () => crypto.randomUUID(),
@@ -86,6 +87,22 @@ function service(initialFiles = {}, initialSheetRows = []) {
 test("Apps Script declara suporte a papéis fixos", () => {
   const api = service();
   assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true });
+});
+
+test("líder envia convites somente aos e-mails informados", () => {
+  const api = service();
+  const leader = { name: "Gabriel.Rosa", id: "ui-admin", role: "admin", instruments: ["Teclado"], vocals: [] };
+  api.post({ action: "personalProfile", name: leader.name, profile: leader, createOnly: true, password: "test-secret" });
+  api.setProperty("LEADER_NAME", leader.name);
+  const token = api.post({ action: "leaderLogin", name: leader.name, password: "test-secret" }).token;
+  const sent = api.post({
+    action: "adminSendInvites",
+    actor: leader.name,
+    leaderToken: token,
+    emails: "gabriel030203.GB@gmail.com, danisalles622@gmail.com\ndanisalles622@gmail.com"
+  });
+  assert.equal(sent.sentCount, 2);
+  assert.deepEqual(sent.emails, ["gabriel030203.gb@gmail.com", "danisalles622@gmail.com"]);
 });
 
 test("reset preserva o líder e cria convites pendentes pelos e-mails", () => {

@@ -114,6 +114,10 @@ function doPost(event) {
       requireManager_(body);
       return respond_(createAdminUser_(body));
     }
+    if (body.action === "adminSendInvites") {
+      requireManager_(body);
+      return respond_(sendTeamInvites_(body));
+    }
     if (body.action === "adminResetAccounts") {
       requireManager_(body);
       return respond_(resetAccountsAndImportEmails_(body));
@@ -1034,6 +1038,29 @@ function manageAdminUser_(body) {
   writePersonalAccounts_(accounts);
   return { user: { name: account.profile.name, version: account.version, profile: account.profile, active: account.active !== false } };
 }
+function sendTeamInvites_(body) {
+  var emails = typeof body.emails === "string" ? body.emails : "";
+  var found = emails.match(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
+  var recipients = Array.from(new Set(found.map(function (email) { return email.trim().toLowerCase(); })));
+  if (!recipients.length) throw new Error("Nenhum e-mail válido foi informado.");
+  if (recipients.length > 50) throw new Error("Envie no máximo 50 convites por vez.");
+
+  var appUrl = PropertiesService.getScriptProperties().getProperty("APP_URL") ||
+    "https://gabrielrosa-dev.github.io/Sound-Asaph/";
+  var subject = "Convite para o Sound-Asaph";
+  var text = "Você foi convidado para acessar o aplicativo Sound-Asaph.\n\nAbra o aplicativo e entre com sua conta Google:\n" + appUrl +
+    "\n\nApós entrar, complete seu perfil com nome, instrumentos e funções.";
+  var html = "<div style=\"font-family:Arial,sans-serif;color:#222238\"><h2>Convite para o Sound-Asaph</h2>" +
+    "<p>Você foi convidado para acessar o aplicativo da equipe de louvor.</p>" +
+    "<p><a href=\"" + appUrl + "\" style=\"display:inline-block;padding:12px 18px;background:#6752c9;color:#fff;text-decoration:none;border-radius:8px\">Abrir Sound-Asaph</a></p>" +
+    "<p>Entre com sua conta Google e complete seu cadastro.</p></div>";
+
+  recipients.forEach(function (email) {
+    GmailApp.sendEmail(email, subject, text, { htmlBody: html, name: "Sound-Asaph" });
+  });
+  return { sentCount: recipients.length, emails: recipients };
+}
+
 function createAdminUser_(body) {
   if (!uniqueLeaderEnabled_()) throw new Error("Configure LEADER_NAME nas propriedades do script.");
   if (!body.profile || !validRegistrationName_(body.profile.name)) throw new Error("Use o formato Nome.Sobrenome para cadastrar o nome.");

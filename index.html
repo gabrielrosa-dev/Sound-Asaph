@@ -129,7 +129,7 @@
         <div id="team-management" class="card admin-only">
           <div class="section-title team-management-heading">
             <div><p class="eyebrow">GESTÃO DA EQUIPE</p><h2>Equipe e cadastros</h2></div>
-            <div class="button-row"><button id="create-user" class="primary" type="button">＋ Cadastrar membro</button><button id="reset-users" class="subtle" type="button">Resetar cadastros e importar e-mails</button><button id="refresh-users" class="subtle" type="button">Atualizar cadastros</button><button id="toggle-inactive-users" class="subtle" type="button" aria-pressed="false" hidden>Mostrar desativados</button></div>
+            <div class="button-row"><button id="create-user" class="primary" type="button">＋ Cadastrar membro</button><button id="send-invites" class="subtle" type="button">Enviar convites por e-mail</button><button id="reset-users" class="subtle" type="button">Resetar cadastros e importar e-mails</button><button id="refresh-users" class="subtle" type="button">Atualizar cadastros</button><button id="toggle-inactive-users" class="subtle" type="button" aria-pressed="false" hidden>Mostrar desativados</button></div>
           </div>
           <p class="hint">Desative um cadastro para removê-lo da escala e ocultá-lo da lista. O perfil e o repertório são preservados para reativação.</p>
           <p id="team-management-status" class="hint" role="status">Os cadastros serão carregados automaticamente.</p>
@@ -214,6 +214,16 @@
       </fieldset>
       <p id="profile-error" class="error" role="alert"></p>
       <div class="button-row profile-actions"><button id="cancel-profile" class="subtle" type="button" hidden>Cancelar</button><button class="primary" type="submit">Salvar e entrar</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="send-invites-dialog">
+    <form id="send-invites-form" class="dialog-body">
+      <div class="dialog-heading"><div><p class="eyebrow">CONVITES</p><h2>Enviar acesso por e-mail</h2></div><button class="icon-button" type="button" data-close="send-invites-dialog" aria-label="Fechar">✕</button></div>
+      <p class="hint">Informe somente os e-mails autorizados. O e-mail abrirá o Sound-Asaph e pedirá o login Google.</p>
+      <label>E-mails separados por vírgula, espaço ou linha<textarea id="send-invites-emails" rows="8" required></textarea></label>
+      <p id="send-invites-error" class="error" role="alert"></p>
+      <div class="button-row"><button class="subtle" type="button" data-close="send-invites-dialog">Cancelar</button><button class="primary" type="submit">Enviar convites</button></div>
     </form>
   </dialog>
 

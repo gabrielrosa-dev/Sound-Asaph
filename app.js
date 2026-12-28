@@ -2489,6 +2489,28 @@ $("#refresh-schedule").addEventListener("click", event => withButtonBusy(event.c
 $("#refresh-users").addEventListener("click", event => withButtonBusy(event.currentTarget, "Carregando…", loadAdminUsers));
 $("#toggle-inactive-users").addEventListener("click", () => { showInactiveUsers = !showInactiveUsers; renderTeamManagement(); });
 $("#create-user").addEventListener("click", () => openAdminUserEditor());
+$("#send-invites").addEventListener("click", () => {
+  if (!isManager() || profile.role !== "admin") { notify("Somente o líder pode enviar convites.", "warning"); return; }
+  $("#send-invites-error").textContent = "";
+  $("#send-invites-dialog").showModal();
+});
+$("#send-invites-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const emails = $("#send-invites-emails").value;
+  if (!emails.trim()) { $("#send-invites-error").textContent = "Informe os e-mails autorizados."; return; }
+  if (!confirm("Enviar os convites somente para os e-mails informados?")) return;
+  await withButtonBusy(event.submitter || $("#send-invites-form button[type=submit]"), "Enviando convites…", async () => {
+    try {
+      const result = await postAdmin({ action: "adminSendInvites", emails });
+      $("#send-invites-dialog").close();
+      $("#send-invites-emails").value = "";
+      notify(`${result.sentCount} convite(s) enviado(s).`, "success");
+    } catch (error) {
+      console.error("Falha ao enviar convites.", error);
+      $("#send-invites-error").textContent = error.message;
+    }
+  });
+});
 $("#reset-users").addEventListener("click", () => {
   if (!isManager() || profile.role !== "admin") { notify("Somente o líder pode resetar os cadastros.", "warning"); return; }
   $("#reset-users-error").textContent = "";
