@@ -165,6 +165,13 @@ function showPage(name) {
 }
 
 function openProfile() {
+  if (validProfile(profile)) {
+    $("#account-dialog-name").textContent = profile.name;
+    $("#account-dialog-email").textContent = profile.email || "E-mail não informado";
+    $("#account-dialog-role").textContent = profile.role === "admin" ? "Líder" : profile.role === "subleader" ? "Sublíder" : "Membro";
+    if (!$("#account-dialog").open) $("#account-dialog").showModal();
+    return;
+  }
   const existing = validProfile(profile) ? profile : null;
   $("#profile-name").value = existing?.name || "";
   $("#profile-email").value = existing?.email || "";
@@ -181,6 +188,30 @@ function openProfile() {
   $$("[name=vocal]").forEach(input => { input.checked = !!existing?.vocals.includes(input.value); });
   renderPriorities();
   $("#cancel-profile").hidden = !existing;
+  $("#profile-error").textContent = "";
+  if (!$("#profile-dialog").open) $("#profile-dialog").showModal();
+  setTimeout(initGoogleSignIn, 100);
+}
+
+function openProfileEditor() {
+  if (!validProfile(profile)) {
+    openProfile();
+    return;
+  }
+  $("#profile-name").value = profile.name;
+  $("#profile-email").value = profile.email || "";
+  $("#profile-role").value = profile.role === "admin" ? "admin" : "member";
+  $("#profile-role-field").hidden = true;
+  $("#profile-role").dataset.changed = "";
+  $("#switch-account").hidden = false;
+  $("#profile-create-new-label").hidden = true;
+  $("#switch-account").hidden = true;
+  instrumentPriority = [...profile.instruments];
+  vocalPriority = [...profile.vocals];
+  $$("[name=instrument]").forEach(input => { input.checked = profile.instruments.includes(input.value); });
+  $$("[name=vocal]").forEach(input => { input.checked = profile.vocals.includes(input.value); });
+  renderPriorities();
+  $("#cancel-profile").hidden = false;
   $("#profile-error").textContent = "";
   if (!$("#profile-dialog").open) $("#profile-dialog").showModal();
   setTimeout(initGoogleSignIn, 100);
@@ -525,6 +556,14 @@ $("#cancel-profile").addEventListener("click", () => {
   $("#profile-dialog").close();
 });
 $("#profile-button").addEventListener("click", openProfile);
+$("#edit-profile").addEventListener("click", () => {
+  $("#account-dialog").close();
+  openProfileEditor();
+});
+$("#logout-profile").addEventListener("click", () => {
+  $("#account-dialog").close();
+  clearGoogleSession();
+});
 $("#google-switch-account").addEventListener("click", () => {
   if (typeof google === "object" && google.accounts?.id?.prompt) google.accounts.id.prompt();
   if (typeof google === "object" && google.accounts?.id?.disableAutoSelect) google.accounts.id.disableAutoSelect();
@@ -2491,10 +2530,6 @@ $("#admin-user-form").addEventListener("submit", async event => {
   const vocals = $$("[name=admin-vocal]:checked").map(input => input.value);
   if (!validRegistrationName(name)) {
     $("#admin-user-error").textContent = "Use o formato Nome.Sobrenome, por exemplo, Ana.Silva.";
-    return;
-  }
-  if (!instruments.length && !vocals.length) {
-    $("#admin-user-error").textContent = "Selecione ao menos um instrumento ou vocal.";
     return;
   }
   await withButtonBusy(event.submitter || $("#admin-user-form button[type=submit]"), "Salvando cadastro…", async () => {

@@ -211,6 +211,19 @@
     </div>
   </dialog>
 
+  <dialog id="account-dialog">
+    <div class="dialog-body">
+      <p class="eyebrow">MINHA CONTA</p>
+      <h2 id="account-dialog-name">Meu perfil</h2>
+      <p id="account-dialog-email" class="hint"></p>
+      <p id="account-dialog-role" class="hint"></p>
+      <div class="button-row">
+        <button id="edit-profile" class="primary" type="button">✎ Editar perfil</button>
+        <button id="logout-profile" class="subtle" type="button">Sair da conta</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="profile-dialog">
     <form id="profile-form" class="dialog-body">
       <p class="eyebrow">BEM-VINDO À EQUIPE</p><h2>Como você serve?</h2>
@@ -232,7 +245,7 @@
         <div id="vocal-priority"></div>
       </fieldset>
       <p id="profile-error" class="error" role="alert"></p>
-      <div class="button-row profile-actions"><button id="cancel-profile" class="subtle" type="button" hidden>Cancelar</button><button class="primary" type="submit">Salvar e entrar</button></div>
+      <div class="button-row profile-actions"><button id="cancel-profile" class="subtle" type="button" hidden>Cancelar</button><button class="primary" type="submit">Salvar alterações</button></div>
     </form>
   </dialog>
 
@@ -273,8 +286,8 @@
       <label>Nome de acesso<input id="admin-user-name" required maxlength="80" placeholder="Ana.Silva"></label>
       <label>E-mail Google<input id="admin-user-email" type="email" autocomplete="email" placeholder="nome@gmail.com"></label>
       <label>Perfil<select id="admin-user-role"><option value="member">Membro</option><option id="admin-role-leader" value="admin">Líder</option></select></label>
-      <fieldset><legend>Instrumentos</legend><div class="choices"><label><input type="checkbox" name="admin-instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="admin-instrument" value="Violão"> Violão</label><label><input type="checkbox" name="admin-instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="admin-instrument" value="Guitarra base"> Guitarra base</label><label><input type="checkbox" name="admin-instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="admin-instrument" value="Bateria"> Bateria</label><label><input type="checkbox" name="admin-instrument" value="Flauta"> Flauta</label></div></fieldset>
-      <fieldset><legend>Vocal</legend><div class="choices"><label><input type="checkbox" name="admin-vocal" value="Melodia"> Melodia</label><label><input type="checkbox" name="admin-vocal" value="Contralto"> Contralto</label><label><input type="checkbox" name="admin-vocal" value="Tenor"> Tenor</label></div></fieldset>
+      <fieldset><legend>Instrumentos <span class="hint">(opcional)</span></legend><div class="choices"><label><input type="checkbox" name="admin-instrument" value="Teclado"> Teclado</label><label><input type="checkbox" name="admin-instrument" value="Violão"> Violão</label><label><input type="checkbox" name="admin-instrument" value="Guitarra"> Guitarra</label><label><input type="checkbox" name="admin-instrument" value="Guitarra base"> Guitarra base</label><label><input type="checkbox" name="admin-instrument" value="Baixo"> Baixo</label><label><input type="checkbox" name="admin-instrument" value="Bateria"> Bateria</label><label><input type="checkbox" name="admin-instrument" value="Flauta"> Flauta</label></div></fieldset>
+      <fieldset><legend>Vocal <span class="hint">(opcional)</span></legend><div class="choices"><label><input type="checkbox" name="admin-vocal" value="Melodia"> Melodia</label><label><input type="checkbox" name="admin-vocal" value="Contralto"> Contralto</label><label><input type="checkbox" name="admin-vocal" value="Tenor"> Tenor</label></div></fieldset>
       <p id="admin-user-error" class="error" role="alert"></p>
       <div class="button-row"><button class="subtle" type="button" data-close="admin-user-dialog">Cancelar</button><button class="primary" type="submit">Salvar alterações</button></div>
     </form>

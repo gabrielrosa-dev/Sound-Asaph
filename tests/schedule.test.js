@@ -124,6 +124,31 @@ test("planilha vazia cria automaticamente o líder inicial Gabriel.Rosa", () => 
   assert.equal(api.getPersonal("Gabriel.Rosa").profile.name, "Gabriel.Rosa");
 });
 
+test("líder cria usuário completo com nome, e-mail, cargo e funções", () => {
+  const api = service();
+  const leader = { name: "Gabriel.Rosa", id: "ui-admin", role: "admin", instruments: ["Guitarra"], vocals: ["Melodia"] };
+  api.post({ action: "personalProfile", name: leader.name, profile: leader, createOnly: true, password: "test-secret" });
+  api.setProperty("LEADER_NAME", leader.name);
+  const token = api.post({ action: "leaderLogin", name: leader.name, password: "test-secret" }).token;
+  const created = api.post({
+    action: "adminCreateUser",
+    actor: leader.name,
+    leaderToken: token,
+    profile: {
+      name: "Ana.Silva",
+      email: "ana.silva@gmail.com",
+      role: "member",
+      instruments: ["Violão"],
+      vocals: ["Melodia"]
+    }
+  });
+  assert.equal(created.user.profile.name, "Ana.Silva");
+  assert.equal(created.user.profile.email, "ana.silva@gmail.com");
+  assert.equal(created.user.profile.role, "member");
+  assert.deepEqual(created.user.profile.instruments, ["Violão"]);
+  assert.deepEqual(created.user.profile.vocals, ["Melodia"]);
+});
+
 test("líder envia convites somente aos e-mails informados", () => {
   const api = service();
   const leader = { name: "Gabriel.Rosa", id: "ui-admin", role: "admin", instruments: ["Teclado"], vocals: [] };
@@ -196,7 +221,7 @@ test("migração preserva cargos existentes e líderes autenticados podem nomear
   const asSub = { actor: former.name, leaderToken: subToken };
   assert.equal(api.post({ action: "adminListUsers", ...asSub }).users.length, 3);
   const createdBySub = api.post({ action: "adminCreateUser", ...asSub,
-    profile: { name: "Nova.Pessoa", instruments: ["Teclado"], vocals: [] } });
+    profile: { name: "Nova.Pessoa", email: "nova.pessoa@gmail.com", role: "member", instruments: ["Teclado"], vocals: [] } });
   assert.equal(createdBySub.user.profile.role, "member");
   assert.match(api.post({ action: "adminUpdateUser", ...asSub, name: member.name, expectedVersion: 1,
     profile: { ...member, role: "subleader" } }).error, /exclusivo do líder/);
@@ -233,10 +258,10 @@ test("cadastro livre e cadastro administrativo criam somente membros", () => {
   assert.match(api.post({ action: "personalProfile", name: "Pessoa.Dois", createOnly: true,
     profile: { ...profile, id: "other", name: "Pessoa.Dois", role: "subleader" } }).error, /Senha/);
   const result = api.post({ action: "adminCreateUser", actor: leader.name, leaderToken: token,
-    profile: { name: "Pessoa.Dois", role: "admin", instruments: ["Baixo"], vocals: [] } });
-  assert.equal(result.user.profile.role, "member");
+    profile: { name: "Pessoa.Dois", email: "pessoa.dois@gmail.com", role: "admin", instruments: ["Baixo"], vocals: [] } });
+  assert.equal(result.user.profile.role, "admin");
   assert.match(api.post({ action: "adminCreateUser", actor: leader.name, leaderToken: token,
-    profile: { name: profile.name, instruments: ["Baixo"], vocals: [] } }).error, /Já existe/);
+    profile: { name: profile.name, email: "pessoa.um@gmail.com", instruments: ["Baixo"], vocals: [] } }).error, /Já existe/);
 });
 
 test("alteração de cargo no perfil exige senha, protege líder inicial e preserva repertório", () => {
