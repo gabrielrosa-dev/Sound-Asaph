@@ -88,6 +88,26 @@ test("Apps Script declara suporte a papéis fixos", () => {
   assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true });
 });
 
+test("reset preserva o líder e cria convites pendentes pelos e-mails", () => {
+  const api = service();
+  const leader = { name: "Gabriel.Rosa", id: "ui-admin", role: "admin", instruments: ["Teclado"], vocals: [] };
+  api.post({ action: "personalProfile", name: leader.name, profile: leader, createOnly: true, password: "test-secret" });
+  api.setProperty("LEADER_NAME", leader.name);
+  const token = api.post({ action: "leaderLogin", name: leader.name, password: "test-secret" }).token;
+  const reset = api.post({
+    action: "adminResetAccounts",
+    actor: leader.name,
+    leaderToken: token,
+    emails: "ana.silva@gmail.com, joao.souza@outlook.com\nana.silva@gmail.com"
+  });
+  assert.equal(reset.pendingCount, 2);
+  const personal = api.getPersonal("gabriel.rosa");
+  assert.equal(personal.profile.role, "admin");
+  assert.equal(api.getPersonal("ana.silva.pendente").profile, null);
+  assert.equal(api.get().members.length, 1);
+  assert.equal(api.get().members[0].name, "Gabriel.Rosa");
+});
+
 test("migração preserva cargos existentes e líderes autenticados podem nomear outros líderes", () => {
   const api = service();
   const make = (name, id, role) => ({ name, id, role, instruments: ["Teclado"], vocals: [] });

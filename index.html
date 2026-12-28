@@ -129,7 +129,7 @@
         <div id="team-management" class="card admin-only">
           <div class="section-title team-management-heading">
             <div><p class="eyebrow">GESTÃO DA EQUIPE</p><h2>Equipe e cadastros</h2></div>
-            <div class="button-row"><button id="create-user" class="primary" type="button">＋ Cadastrar membro</button><button id="refresh-users" class="subtle" type="button">Atualizar cadastros</button><button id="toggle-inactive-users" class="subtle" type="button" aria-pressed="false" hidden>Mostrar desativados</button></div>
+            <div class="button-row"><button id="create-user" class="primary" type="button">＋ Cadastrar membro</button><button id="reset-users" class="subtle" type="button">Resetar cadastros e importar e-mails</button><button id="refresh-users" class="subtle" type="button">Atualizar cadastros</button><button id="toggle-inactive-users" class="subtle" type="button" aria-pressed="false" hidden>Mostrar desativados</button></div>
           </div>
           <p class="hint">Desative um cadastro para removê-lo da escala e ocultá-lo da lista. O perfil e o repertório são preservados para reativação.</p>
           <p id="team-management-status" class="hint" role="status">Os cadastros serão carregados automaticamente.</p>
@@ -214,6 +214,16 @@
       </fieldset>
       <p id="profile-error" class="error" role="alert"></p>
       <div class="button-row profile-actions"><button id="cancel-profile" class="subtle" type="button" hidden>Cancelar</button><button class="primary" type="submit">Salvar e entrar</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="reset-users-dialog">
+    <form id="reset-users-form" class="dialog-body">
+      <div class="dialog-heading"><div><p class="eyebrow">RECOMEÇAR CADASTROS</p><h2>Resetar equipe e importar e-mails</h2></div><button class="icon-button" type="button" data-close="reset-users-dialog" aria-label="Fechar">✕</button></div>
+      <p class="notice" data-type="warning">Esta ação remove os cadastros atuais, disponibilidades e ocupações de outros membros. O líder configurado será preservado.</p>
+      <label>E-mails separados por vírgula, espaço ou linha<textarea id="reset-users-emails" rows="8" required></textarea></label>
+      <p id="reset-users-error" class="error" role="alert"></p>
+      <div class="button-row"><button class="subtle" type="button" data-close="reset-users-dialog">Cancelar</button><button class="primary" type="submit">Resetar e criar convites</button></div>
     </form>
   </dialog>
 

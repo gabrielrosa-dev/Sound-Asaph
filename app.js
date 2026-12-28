@@ -189,7 +189,7 @@ function initGoogleSignIn() {
   if (!container || typeof google !== "object" || !google.accounts?.id) return;
   google.accounts.id.initialize({
     client_id: googleClientId,
-    callback: response => {
+    callback: async response => {
       try {
         googleCredential = response.credential;
         const payload = JSON.parse(decodeURIComponent(escape(atob(response.credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")))));
@@ -199,7 +199,27 @@ function initGoogleSignIn() {
           const parts = payload.name.trim().split(/\s+/).filter(Boolean);
           if (parts.length >= 2) $("#profile-name").value = `${parts[0]}.${parts[parts.length - 1]}`;
         }
-        notify("E-mail do Google conectado ao cadastro.");
+        if (apiUrl) {
+          const url = new URL(apiUrl);
+          const result = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({ action: "googleLogin", idToken: googleCredential }) });
+          const verified = await result.json();
+          if (verified.error) throw new Error(verified.error);
+          if (verified.account?.profile) {
+            await activatePersonalAccount(verified.account);
+            $("#profile-dialog").close();
+            notify("Login Google confirmado.");
+          } else if (verified.account) {
+            const candidate = verified.account.profile?.name || (verified.account.name?.includes(".Pendente") ? "" : verified.account.name);
+            if (candidate) $("#profile-name").value = candidate;
+            $("#profile-role-field").hidden = true;
+            notify("Login confirmado. Complete seu nome e suas funções.");
+          } else {
+            notify("Este e-mail não possui convite no aplicativo.", "warning");
+          }
+        } else {
+          notify("E-mail do Google conectado a este aparelho.");
+        }
       } catch (error) {
         notify(`Não foi possível conectar o Google: ${error.message}`, "error");
       }
@@ -2469,6 +2489,37 @@ $("#refresh-schedule").addEventListener("click", event => withButtonBusy(event.c
 $("#refresh-users").addEventListener("click", event => withButtonBusy(event.currentTarget, "Carregando…", loadAdminUsers));
 $("#toggle-inactive-users").addEventListener("click", () => { showInactiveUsers = !showInactiveUsers; renderTeamManagement(); });
 $("#create-user").addEventListener("click", () => openAdminUserEditor());
+$("#reset-users").addEventListener("click", () => {
+  if (!isManager() || profile.role !== "admin") { notify("Somente o líder pode resetar os cadastros.", "warning"); return; }
+  $("#reset-users-error").textContent = "";
+  if (!$("#reset-users-emails").value) $("#reset-users-emails").value = [
+    "thiagoeverlyn@gmail.com", "eliuhahner@gmail.com", "diegoessouza@gmail.com",
+    "deborabsilva06@gmail.com", "tjs.thiago@gmail.com", "milenevt@onda.com.br",
+    "daniel.vseduardo@gmail.com", "lucasmuzel@outlook.com", "matheusmuzel06@gmail.com",
+    "nicoletakedaa@gmail.com", "leandro@pradometalurgica.com", "danisalles622@gmail.com",
+    "mirianbrasileirosilva@gmail.com", "gabriellouvor03@gmail.com", "louvor.ipbhauer@gmail.com"
+  ].join("\n");
+  $("#reset-users-dialog").showModal();
+});
+$("#reset-users-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const emails = $("#reset-users-emails").value;
+  if (!emails.trim()) { $("#reset-users-error").textContent = "Informe os e-mails dos membros."; return; }
+  if (!confirm("Excluir todos os cadastros antigos e criar os convites pelos e-mails informados? O líder configurado será preservado.")) return;
+  await withButtonBusy(event.submitter || $("#reset-users-form button[type=submit]"), "Resetando cadastros…", async () => {
+    try {
+      const result = await postAdmin({ action: "adminResetAccounts", emails });
+      $("#reset-users-dialog").close();
+      $("#reset-users-emails").value = "";
+      notify(`${result.pendingCount} convites criados. Os cadastros antigos foram removidos.`, "success");
+      await loadSchedule();
+      await loadAdminUsers();
+    } catch (error) {
+      console.error("Falha ao resetar cadastros.", error);
+      $("#reset-users-error").textContent = error.message;
+    }
+  });
+});
 $("#schedule-month").addEventListener("change", renderSchedule);
 $("#toggle-morning-policy").addEventListener("click", async event => {
   if (!isManager() || profile.role !== "admin") { notify("Somente líderes podem alterar esta configuração.", "warning"); return; }
