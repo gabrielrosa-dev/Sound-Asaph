@@ -18,7 +18,7 @@ function doGet(event) {
   try {
     if (event && event.parameter && event.parameter.action === "capabilities") {
       var props = PropertiesService.getScriptProperties();
-      return respond_({ fixedRoles: true, uniqueLeader: !!(props.getProperty("LEADER_ID") || props.getProperty("LEADER_NAME")), multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true });
+      return respond_({ fixedRoles: true, uniqueLeader: !!(props.getProperty("LEADER_ID") || props.getProperty("LEADER_NAME")), multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true, googleRegistration: true });
     }
     if (event && event.parameter && event.parameter.action === "audioFile") {
       return respond_({ id: findAudioFile_(event.parameter.path) });
@@ -62,21 +62,6 @@ function findAudioFile_(relativePath) {
   return file.getId();
 }
 
-function googleProfileName_(googleAccount) {
-  var display = typeof googleAccount.name === "string" ? googleAccount.name.normalize("NFC").trim().replace(/\s+/g, " ") : "";
-  var parts = display ? display.split(" ").filter(function (item) { return item; }) : [];
-  var name;
-  if (parts.length >= 2) name = parts[0] + "." + parts[parts.length - 1];
-  else {
-    var local = String(googleAccount.email || "").split("@")[0].replace(/[._-]+/g, ".");
-    local = local.replace(/[^\p{L}\p{M}. '-]/gu, "").replace(/^\.+|\.+$/g, "");
-    name = local && local.indexOf(".") >= 0 ? local : (local ? local + ".Membro" : "Usuario.Membro");
-  }
-  name = name.normalize("NFC").replace(/\s+/g, "").replace(/[^\p{L}\p{M}. '-]/gu, "").replace(/\.+/g, ".");
-  if (!validRegistrationName_(name)) name = "Usuario.Membro";
-  return name;
-}
-
 function verifyGoogleLogin_(idToken) {
   if (typeof idToken !== "string" || !idToken) throw new Error("Login do Google não enviado.");
   var clientId = PropertiesService.getScriptProperties().getProperty("GOOGLE_CLIENT_ID");
@@ -96,87 +81,40 @@ function doPost(event) {
     lock.waitLock(15000);
     if (!event || !event.postData || event.postData.contents.length > 1000000) throw new Error("Requisição inválida ou grande demais.");
     var body = JSON.parse(event.postData.contents);
-    if (body.action === "googleLogin") {
+    if (body.action === "googleLogin" || body.action === "googleRegister") {
       var googleAccount = verifyGoogleLogin_(body.idToken);
       var accounts = readPersonalAccounts_();
-      var isNewAccount = false;
       var account = accounts.find(function (item) {
         var email = item.email || (item.profile && item.profile.email) || "";
         return email.toLowerCase() === googleAccount.email;
       });
-      if (account && account.profile && !account.profile.email) {
-        account.profile.email = googleAccount.email;
-        account.email = googleAccount.email;
-        account.version = Math.max(1, Number(account.version));
-        writePersonalAccounts_(accounts);
-      }
-      if (account && !account.profile) {
-        isNewAccount = true;
-        var displayName = googleProfileName_(googleAccount);
-        var nameKey = personalName_(displayName);
-        var suffix = 2;
-        while (accounts.some(function (item) { return item !== account && item.name === nameKey; })) {
-          displayName = googleProfileName_(googleAccount) + "." + suffix;
-          nameKey = personalName_(displayName);
-          suffix++;
+      if (account && !account.active) throw new Error("Cadastro desativado. Peça à liderança para reativá-lo.");
+      if (body.action === "googleRegister") {
+        if (account && account.profile) throw new Error("Este e-mail já possui cadastro. Entre novamente.");
+        if (!body.profile || !validRegistrationName_(body.profile.name)) throw new Error("Use o formato Nome.Sobrenome para cadastrar seu nome.");
+        var nameKey = personalName_(body.profile.name);
+        if (accounts.some(function (item) { return item !== account && item.name === nameKey; })) {
+          throw new Error("Já existe um cadastro com esse nome. Escolha outro nome.");
+        }
+        var profile = cleanPersonalProfile_({
+          id: Utilities.getUuid(), name: body.profile.name, role: "member",
+          instruments: body.profile.instruments, vocals: body.profile.vocals, email: googleAccount.email
+        }, nameKey);
+        if (!account) {
+          if (accounts.length >= 1000) throw new Error("Limite de repertórios pessoais atingido.");
+          account = { version: 0, repertoires: {}, active: true, votingPromptMonths: [] };
+          accounts.push(account);
         }
         account.name = nameKey;
-        account.profile = {
-          id: Utilities.getUuid(),
-          name: displayName,
-          role: "member",
-          instruments: [],
-          vocals: [],
-          email: googleAccount.email
-        };
+        account.profile = profile;
         account.email = googleAccount.email;
-        account.version = Math.max(1, Number(account.version) + 1);
+        account.version++;
         writePersonalAccounts_(accounts);
-      }
-      if (!account) {
-        isNewAccount = true;
-        var baseName = googleProfileName_(googleAccount);
-        var displayName = baseName;
-        var nameKey = personalName_(displayName);
-        var suffix = 2;
-        while (accounts.some(function (item) { return item.name === nameKey; })) {
-          displayName = baseName + "." + suffix;
-          nameKey = personalName_(displayName);
-          suffix++;
-        }
-        var profile = {
-          id: Utilities.getUuid(),
-          name: displayName,
-          role: "member",
-          instruments: [],
-          vocals: [],
-          email: googleAccount.email
-        };
-        account = {
-          name: nameKey,
-          version: 1,
-          repertoires: {},
-          profile: profile,
-          active: true,
-          votingPromptMonths: [],
-          email: googleAccount.email
-        };
-        accounts.push(account);
-        writePersonalAccounts_(accounts);
-        var schedule = readSchedule_();
-        var memberIndex = schedule.members.findIndex(function (member) { return member.id === profile.id; });
-        if (memberIndex < 0) schedule.members.push({ id: profile.id, name: profile.name, instruments: [], vocals: [] });
-        schedule.version++;
-        writeSchedule_(schedule);
       }
       return respond_({
         email: googleAccount.email,
         name: googleAccount.name,
-        googleId: googleAccount.googleId,
-        account: account || null,
-        isNewAccount: isNewAccount,
-        needsProfileSetup: !!(account && account.profile && account.profile.role === "member" &&
-          (!account.profile.instruments.length && !account.profile.vocals.length))
+        account: account || null
       });
     }
     if (body.action === "leaderLogin") {

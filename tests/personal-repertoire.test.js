@@ -23,6 +23,82 @@ test("perfil membro criado pelo Google pode acessar sem instrumentos ou vocais",
   }), true);
 });
 
+test("login Google abre cadastro novo e exige senha apenas para liderança", async () => {
+  const nodes = {};
+  const node = selector => nodes[selector] ||= {
+    value: "", checked: false, hidden: false, open: false, textContent: "",
+    replaceChildren() {}, showModal() { this.open = true; }, close() { this.open = false; }
+  };
+  node("#keep-google-login").checked = true;
+  node("#google-login-dialog").open = true;
+  let callback;
+  let account = null;
+  let passwordCalls = 0;
+  let activated = null;
+  let failPassword = false;
+  const context = {
+    $: node, $$: () => [], URL, googleClientId: "client", apiUrl: "https://example.test/exec",
+    googleCredential: "", googleLoginBusy: false, pendingGoogleRegistration: false,
+    instrumentPriority: [], vocalPriority: [], KEYS: { keepGoogleSession: "keep" },
+    google: { accounts: { id: { initialize: options => { callback = options.callback; }, renderButton() {} } } },
+    fetchPersonal: async (url, options) => ({
+      ok: true, json: async () => options?.method === "POST" ? { email: "novo@example.com", name: "Novo Usuario", account } : { googleRegistration: true }
+    }),
+    persist() {}, persistGoogleSession() {}, renderPriorities() {}, notify() {},
+    validProfile: value => !!value, validPersonal: () => true,
+    leaderCredentials: async () => { passwordCalls++; if (failPassword) throw new Error("Senha incorreta."); },
+    activatePersonalAccount: async value => { activated = value; }
+  };
+  vm.createContext(context);
+  vm.runInContext(extract("initGoogleSignIn"), context);
+  context.initGoogleSignIn();
+  await callback({ credential: "token" });
+  assert.equal(node("#profile-dialog").open, true);
+  assert.equal(node("#profile-email").value, "novo@example.com");
+  assert.equal(activated, null);
+  assert.equal(passwordCalls, 0);
+
+  account = { profile: { id: "m", name: "Novo.Usuario", email: "novo@example.com", role: "member", instruments: [], vocals: [] } };
+  await callback({ credential: "token" });
+  assert.equal(activated, account);
+  assert.equal(passwordCalls, 0);
+
+  for (const role of ["admin", "subleader"]) {
+    account = { profile: { id: role, name: "Novo.Usuario", email: "novo@example.com", role } };
+    activated = null;
+    failPassword = true;
+    await callback({ credential: "token" });
+    assert.equal(activated, null);
+    assert.match(node("#google-login-error").textContent, /senha incorreta/i);
+    failPassword = false;
+    await callback({ credential: "token" });
+    assert.equal(activated, account);
+  }
+  assert.equal(passwordCalls, 4);
+});
+
+test("acesso não mantido usa armazenamento de sessão para perfil e liderança", () => {
+  const store = () => {
+    const data = new Map();
+    return { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) };
+  };
+  const context = {
+    localStorage: store(), sessionStorage: store(), console,
+    KEYS: { profile: "profile", keepGoogleSession: "keep" }
+  };
+  vm.createContext(context);
+  vm.runInContext([extract("readStored"), extract("persist")].join("\n"), context);
+  context.persist("keep", false);
+  context.persist("profile", { id: "member" });
+  context.persist("sound-asaph-leader-session:leader", "token");
+  assert.equal(context.localStorage.getItem("profile"), null);
+  assert.equal(context.readStored("profile", null).id, "member");
+  assert.equal(context.readStored("sound-asaph-leader-session:leader", ""), "token");
+  context.sessionStorage = store();
+  assert.equal(context.readStored("profile", null), null);
+  assert.equal(context.readStored("sound-asaph-leader-session:leader", ""), "");
+});
+
 test("cópias pessoais usam o nome e a origem, validando data, perfil e ajustes", () => {
   const context = {
     KEYS: { personal: "personal:" }, apiUrl: "https://example.test/exec",
@@ -107,7 +183,7 @@ test("perfil fixo mantém membro e não permite alteração de cargo no cadastro
   const context = {
     $: selector => nodes[selector], profile: member, apiUrl: "https://example.test/exec",
     adminUserBeingEdited: null,
-    personalBusy: false, personalReadId: 0, instrumentPriority: ["Teclado"], vocalPriority: [],
+    personalBusy: false, personalReadId: 0, pendingGoogleRegistration: false, instrumentPriority: ["Teclado"], vocalPriority: [],
     validProfile: value => !!value, validRegistrationName: () => true,
     personalName: value => value.toLowerCase(), fetchPersonalAccount: async () => account,
     ensureLeadershipConfigured: async () => {}, prompt: () => "",

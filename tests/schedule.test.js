@@ -98,18 +98,39 @@ function service(initialFiles = {}, initialSheetRows = []) {
 
 test("Apps Script declara suporte a papéis fixos", () => {
   const api = service();
-  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true });
+  assert.deepEqual(api.getCapabilities(), { fixedRoles: true, uniqueLeader: false, multipleLeaders: true, sharedPlanning: true, rehearsalPlanning: true, votingPromptAccounts: true, morningPolicy: true, googleRegistration: true });
 });
 
-test("Google cria automaticamente um membro sem exigir instrumento ou vocal", () => {
+test("Google solicita cadastro antes de criar membro e aceita funções vazias", () => {
   const api = service();
-  const response = api.post({ action: "googleLogin", idToken: "valid-google-token" });
+  const login = api.post({ action: "googleLogin", idToken: "valid-google-token" });
+  assert.equal(login.account, null);
+  assert.equal(api.getPersonal("Novo.Usuario").profile, null);
+  const response = api.post({ action: "googleRegister", idToken: "valid-google-token",
+    profile: { name: "Novo.Usuario", instruments: [], vocals: [] } });
   assert.equal(response.email, "novo.usuario@gmail.com");
   assert.equal(response.account.profile.role, "member");
   assert.deepEqual(response.account.profile.instruments, []);
   assert.deepEqual(response.account.profile.vocals, []);
   assert.equal(response.account.profile.email, "novo.usuario@gmail.com");
   assert.equal(api.getPersonal("Novo.Usuario").profile.role, "member");
+  assert.equal(api.post({ action: "googleLogin", idToken: "valid-google-token" }).account.profile.id, response.account.profile.id);
+  assert.match(api.post({ action: "googleRegister", idToken: "valid-google-token",
+    profile: { name: "Outro.Nome", instruments: [], vocals: [] } }).error, /já possui cadastro/i);
+});
+
+test("cadastro Google não sobrescreve nome existente e bloqueia conta desativada", () => {
+  const api = service();
+  const existing = { id: "existing", name: "Novo.Usuario", role: "member", instruments: [], vocals: [] };
+  api.post({ action: "personalProfile", name: existing.name, profile: existing, createOnly: true });
+  assert.match(api.post({ action: "googleRegister", idToken: "valid-google-token",
+    profile: { name: existing.name, instruments: [], vocals: [] } }).error, /já existe/i);
+  assert.equal(api.getPersonal(existing.name).profile.id, "existing");
+  const inactive = service({}, [
+    ["Nome.Sobrenome", "Nome exibido", "Versão", "Perfil", "Instrumentos (JSON)", "Vocais (JSON)", "ID do perfil", "Repertórios (JSON)", "Ativo", "Avisos de votação (JSON)", "E-mail Google"],
+    ["Novo.Usuario", "Novo.Usuario", 1, "member", "[]", "[]", "inactive", "{}", false, "[]", "novo.usuario@gmail.com"]
+  ]);
+  assert.match(inactive.post({ action: "googleLogin", idToken: "valid-google-token" }).error, /desativado/i);
 });
 
 test("planilha vazia cria automaticamente o líder inicial Gabriel.Rosa", () => {

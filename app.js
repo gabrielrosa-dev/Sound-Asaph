@@ -88,10 +88,13 @@ let scheduleSupportsMorningPolicy = !apiUrl;
 let toastTimer;
 let googleCredential = "";
 let googleLoginBusy = false;
+let pendingGoogleRegistration = false;
 
 function readStored(key, fallback) {
   try {
-    const value = localStorage.getItem(key);
+    const temporary = (key === KEYS.profile || key.startsWith("sound-asaph-leader-session:")) &&
+      localStorage.getItem(KEYS.keepGoogleSession) === "false";
+    const value = (temporary ? sessionStorage : localStorage).getItem(key);
     return value === null ? fallback : JSON.parse(value);
   } catch (error) {
     console.error(`Não foi possível ler ${key}.`, error);
@@ -101,7 +104,10 @@ function readStored(key, fallback) {
 
 function persist(key, value) {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    const temporary = (key === KEYS.profile || key.startsWith("sound-asaph-leader-session:")) &&
+      localStorage.getItem(KEYS.keepGoogleSession) === "false";
+    (temporary ? sessionStorage : localStorage).setItem(key, JSON.stringify(value));
+    if (temporary) localStorage.removeItem(key);
   } catch (error) {
     console.error(`Não foi possível salvar ${key}.`, error);
     throw new Error("Não foi possível salvar neste aparelho. Verifique o espaço disponível.");
@@ -200,6 +206,7 @@ function openProfileEditor() {
   }
   $("#profile-name").value = profile.name;
   $("#profile-email").value = profile.email || "";
+  $("#profile-email").readOnly = false;
   $("#profile-role").value = profile.role === "admin" ? "admin" : "member";
   $("#profile-role-field").hidden = true;
   $("#profile-role").dataset.changed = "";
@@ -228,14 +235,22 @@ function persistGoogleSession(profileValue, email) {
 
 function clearGoogleSession() {
   try {
+    if (profile && profile.role !== "member") {
+      localStorage.removeItem(leaderTokenKey(profile.id));
+      sessionStorage.removeItem(leaderTokenKey(profile.id));
+    }
     localStorage.removeItem(KEYS.googleSession);
     localStorage.removeItem(KEYS.keepGoogleSession);
+    localStorage.removeItem(KEYS.profile);
+    sessionStorage.removeItem(KEYS.profile);
   } catch (error) { console.error("Não foi possível limpar o acesso salvo.", error); }
   if (typeof google === "object" && google.accounts?.id?.disableAutoSelect) google.accounts.id.disableAutoSelect();
   profile = null;
+  leaderUnlocked = false;
+  googleCredential = "";
+  pendingGoogleRegistration = false;
   personal = { version: 0, repertoires: {} };
   personalAvailable = false;
-  try { localStorage.removeItem(KEYS.profile); } catch (error) { console.error("Não foi possível limpar o perfil local.", error); }
   applyProfile();
   if (!$("#google-login-dialog").open) $("#google-login-dialog").showModal();
 }
@@ -247,52 +262,66 @@ function initGoogleSignIn() {
   google.accounts.id.initialize({
     client_id: googleClientId,
     callback: async response => {
+      if (googleLoginBusy) return;
+      googleLoginBusy = true;
       try {
+        $("#google-login-error").textContent = "";
         googleCredential = response.credential;
-        const payload = JSON.parse(decodeURIComponent(escape(atob(response.credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")))));
-        if (!payload.email) throw new Error("O Google não informou o e-mail.");
-        $("#profile-email").value = String(payload.email).toLower();
-        if (!$("#profile-name").value.trim() && typeof payload.name === "string") {
-          const parts = payload.name.trim().split(/\s+/).filter(Boolean);
-          if (parts.length >= 2) $("#profile-name").value = `${parts[0]}.${parts[parts.length - 1]}`;
-        }
         if (apiUrl) {
-          const url = new URL(apiUrl);
+          const capabilitiesUrl = new URL(apiUrl);
+          capabilitiesUrl.searchParams.set("action", "capabilities");
+          const capabilitiesResponse = await fetchPersonal(capabilitiesUrl.href, { cache: "no-store" });
+          if (!capabilitiesResponse.ok) throw new Error(`O serviço respondeu ${capabilitiesResponse.status}.`);
+          const capabilities = await capabilitiesResponse.json();
+          if (capabilities.error) throw new Error(capabilities.error);
+          if (capabilities.googleRegistration !== true) throw new Error("Atualize e reimplante o Apps Script para usar o login.");
           const result = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
             body: JSON.stringify({ action: "googleLogin", idToken: googleCredential }) });
+          if (!result.ok) throw new Error(`O serviço respondeu ${result.status}.`);
           const verified = await result.json();
           if (verified.error) throw new Error(verified.error);
-          if (verified.needsProfileSetup && verified.account?.profile) {
-            profile = null;
-            instrumentPriority = [...(verified.account.profile.instruments || [])];
-            vocalPriority = [...(verified.account.profile.vocals || [])];
-            $("#profile-name").value = verified.account.profile.name || `${payload.name ? payload.name.replace(/\s+/g, ".") : "Usuario.Membro"}`;
-            $("#profile-email").value = String(payload.email).toLower();
-            persist(KEYS.keepGoogleSession, $("#keep-google-login")?.checked !== false);
-            persist(KEYS.googleSession, { email: String(payload.email).toLower(), profileId: verified.account.profile.id, name: verified.account.profile.name });
-            $("#google-login-dialog").close();
+          if (typeof verified.email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verified.email)) throw new Error("O serviço não confirmou o e-mail.");
+          persist(KEYS.keepGoogleSession, $("#keep-google-login")?.checked !== false);
+          if (!verified.account?.profile) {
+            pendingGoogleRegistration = true;
+            const parts = typeof verified.name === "string" ? verified.name.trim().split(/\s+/).filter(Boolean) : [];
+            $("#profile-name").value = parts.length >= 2 ? `${parts[0]}.${parts[parts.length - 1]}` : "";
+            $("#profile-email").value = verified.email;
+            $("#profile-email").readOnly = true;
+            $("#profile-error").textContent = "";
+            $("#profile-role-field").hidden = true;
+            $("#switch-account").hidden = true;
+            $("#profile-create-new-label").hidden = true;
+            $("#cancel-profile").hidden = false;
+            instrumentPriority = [];
+            vocalPriority = [];
+            $$("[name=instrument], [name=vocal]").forEach(input => { input.checked = false; });
+            renderPriorities();
+            if ($("#google-login-dialog").open) $("#google-login-dialog").close();
             if (!$("#profile-dialog").open) $("#profile-dialog").showModal();
-            notify("Cadastro encontrado parcialmente. Complete nome e instrumentos ou vocais.");
-          } else
-          if (verified.account?.profile) {
+            notify("E-mail confirmado. Complete seu cadastro.");
+          } else {
+            if (!validProfile(verified.account.profile) ||
+                !validPersonal(verified.account, verified.account.profile.name) ||
+                verified.account.profile.email?.toLowerCase() !== verified.email.toLowerCase()) {
+              throw new Error("Cadastro inválido. Peça à liderança para revisá-lo.");
+            }
+            if (verified.account.profile.role !== "member") await leaderCredentials(verified.account.profile);
             await activatePersonalAccount(verified.account);
-            persistGoogleSession(verified.account.profile, String(payload.email).toLower());
-            $("#profile-dialog").close();
+            persistGoogleSession(verified.account.profile, verified.email);
+            pendingGoogleRegistration = false;
+            if ($("#profile-dialog").open) $("#profile-dialog").close();
             if ($("#google-login-dialog").open) $("#google-login-dialog").close();
             notify("Login Google confirmado.");
-          } else if (verified.account) {
-            const candidate = verified.account.profile?.name || (verified.account.name?.includes(".Pendente") ? "" : verified.account.name);
-            if (candidate) $("#profile-name").value = candidate;
-            $("#profile-role-field").hidden = true;
-            notify("Login confirmado. Complete seu nome e suas funções.");
-          } else {
-            notify("Este e-mail não possui convite no aplicativo.", "warning");
           }
         } else {
-          notify("E-mail do Google conectado a este aparelho.");
+          throw new Error("Configure o Apps Script para acessar com o Google.");
         }
       } catch (error) {
+        $("#google-login-error").textContent = error.message;
         notify(`Não foi possível conectar o Google: ${error.message}`, "error");
+      } finally {
+        googleLoginBusy = false;
       }
     }
   });
@@ -381,6 +410,7 @@ async function leaderCredentials(accountProfile = profile, suppliedPassword = ""
 function clearLeaderSession(accountProfile = profile) {
   if (accountProfile && accountProfile.role !== "member") {
     localStorage.removeItem(leaderTokenKey(accountProfile.id));
+    sessionStorage.removeItem(leaderTokenKey(accountProfile.id));
     leaderUnlocked = false;
     applyProfile();
     setTimeout(initGoogleSignIn, 500);
@@ -444,6 +474,22 @@ $("#profile-form").addEventListener("submit", async event => {
   personalBusy = true;
   await withButtonBusy(event.submitter || $("#profile-form button[type=submit]"), "Salvando perfil…", async () => {
     try {
+      if (pendingGoogleRegistration) {
+        const response = await fetchPersonal(apiUrl, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "googleRegister", idToken: googleCredential,
+            profile: { name, instruments: [...instrumentPriority], vocals: [...vocalPriority] } }) });
+        if (!response.ok) throw new Error(`O serviço respondeu ${response.status}.`);
+        const result = await response.json();
+        if (result.error) throw new Error(result.error);
+        if (!result.account?.profile || !validPersonal(result.account, name) || result.email !== email) throw new Error("Resposta inválida ao cadastrar o perfil.");
+        await activatePersonalAccount(result.account);
+        persistGoogleSession(result.account.profile, result.email);
+        pendingGoogleRegistration = false;
+        $("#profile-email").readOnly = false;
+        $("#profile-dialog").close();
+        notify("Cadastro concluído.", "success");
+        return true;
+      }
       let account = await fetchPersonalAccount(name);
       let next;
       let renamed = false;
@@ -550,10 +596,21 @@ $("#switch-account-form").addEventListener("submit", async event => {
     } finally { personalBusy = false; }
   });
 });
-$("#profile-dialog").addEventListener("cancel", event => { if (!validProfile(profile) || personalBusy) event.preventDefault(); });
+$("#profile-dialog").addEventListener("cancel", event => {
+  if (pendingGoogleRegistration) {
+    event.preventDefault();
+    $("#cancel-profile").click();
+  } else if (!validProfile(profile) || personalBusy) event.preventDefault();
+});
 $("#cancel-profile").addEventListener("click", () => {
   if (personalBusy) { $("#profile-error").textContent = "Aguarde a operação do repertório terminar."; return; }
   $("#profile-dialog").close();
+  if (pendingGoogleRegistration) {
+    pendingGoogleRegistration = false;
+    googleCredential = "";
+    $("#profile-email").readOnly = false;
+    $("#google-login-dialog").showModal();
+  }
 });
 $("#profile-button").addEventListener("click", openProfile);
 $("#edit-profile").addEventListener("click", () => {

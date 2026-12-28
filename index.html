@@ -9,10 +9,10 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=71">
+  <link rel="stylesheet" href="styles.css?v=72">
   <script src="config.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="app.js?v=71" defer></script>
+  <script src="app.js?v=72" defer></script>
   <title>Sound-Asaph</title>
 </head>
 <body>
@@ -161,7 +161,7 @@
     <div class="dialog-body">
       <p class="eyebrow">ACESSO DO LOUVOR</p>
       <h2 id="google-login-title">Entre com sua conta Google</h2>
-      <p class="hint">O e-mail identifica sua conta e sincroniza o cadastro neste aparelho e nos demais.</p>
+      <p class="hint">Confirme seu e-mail pelo Google. Membros não precisam de senha adicional; líderes e sublíderes usam a senha administrativa.</p>
       <div id="google-login-button"></div>
       <p id="google-login-error" class="error" role="alert"></p>
       <label><input id="keep-google-login" type="checkbox" checked> Manter acesso neste aparelho</label>
@@ -240,8 +240,8 @@
     <form id="profile-form" class="dialog-body">
       <p class="eyebrow">BEM-VINDO À EQUIPE</p><h2>Como você serve?</h2>
       <button id="switch-account" class="subtle" type="button" hidden>Trocar de conta</button>
-      <p class="hint">Use o formato Nome.Sobrenome, por exemplo, Ana.Silva. Para entrar em outro aparelho, informe o mesmo nome. Para um novo perfil, escolha também suas funções.</p>
-      <p class="hint">O nome identifica o repertório e os dados podem ser consultados por outras pessoas. Um nome novo renomeia este acesso e mantém o repertório; um nome já cadastrado abre aquele perfil.</p>
+      <p class="hint">Use o formato Nome.Sobrenome, por exemplo, Ana.Silva. Instrumentos e vocais são opcionais para membros.</p>
+      <p class="hint">O nome identifica o repertório e os dados podem ser consultados por outras pessoas.</p>
       <label>Seu nome<input id="profile-name" required maxlength="80" autocomplete="name" placeholder="Ana.Silva"></label>
       <label id="profile-role-field" hidden>Tipo de perfil<select id="profile-role"><option value="member">Membro</option><option value="admin">Líder</option></select></label>
       <label>E-mail Google<input id="profile-email" type="email" autocomplete="email" placeholder="nome@gmail.com"></label>
