@@ -47,8 +47,11 @@
     </section>
 
     <section id="song-view" class="page" hidden>
-      <button id="back-catalog" class="text-button" type="button">← Catálogo</button>
-      <div class="song-header"><div><p id="song-artist" class="eyebrow"></p><h1 id="song-title"></h1><p id="key-summary" class="hint"></p></div><button id="setlist-toggle" class="subtle" type="button">＋ Repertório</button></div>
+      <div class="song-view-actions">
+        <button id="back-catalog" class="song-back-button" type="button" aria-label="Voltar ao catálogo"><span aria-hidden="true">←</span><strong>Catálogo</strong></button>
+        <button id="setlist-toggle" class="song-repertoire-button" type="button">＋ <span>Repertório</span></button>
+      </div>
+      <div class="song-header"><div><p id="song-artist" class="eyebrow"></p><h1 id="song-title"></h1><p id="key-summary" class="hint"></p></div></div>
       <section id="audio-section" aria-labelledby="audio-title">
         <div class="audio-section-header">
           <div><p class="eyebrow">PARA ENSAIAR</p><h2 id="audio-title">Áudios de estudo</h2><p class="hint">Ouça as faixas para se preparar. Áudios adicionados ficam somente neste dispositivo.</p></div>

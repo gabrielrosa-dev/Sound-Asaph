@@ -707,6 +707,7 @@ function appendPlainChordLine(container, text, steps, lyricsOnly, allowSingle = 
 function makeLyrics(container, text, steps, lyricsOnly, title = "") {
   container.replaceChildren();
   const lines = text.split("\n");
+  let sectionIndex = 0;
   lines.forEach((line, index) => {
     if (/^\s*Tom\s*:\s*[A-G](?:#|b)?(?:m|min|maj|sus|dim|aug)?\s*$/i.test(line)) return;
     if (index === 0 && title && normalizeText(line.slice(0, title.length)) === normalizeText(title) &&
@@ -718,7 +719,14 @@ function makeLyrics(container, text, steps, lyricsOnly, title = "") {
     const remainder = heading ? line.slice(heading[0].length).trim() : "";
     const chordLine = /^(?:\[?[A-G](?:#|b)?[a-zA-Z0-9+#b()/-]*\]?|[|,]|\(?\d+x\)?)(?:\s+(?:\[?[A-G](?:#|b)?[a-zA-Z0-9+#b()/-]*\]?|[|,]|\(?\d+x\)?))*$/i;
     if (heading && (!remainder || chordLine.test(remainder))) {
-      container.append(element("span", "lyrics-section", heading[0].trim()));
+      sectionIndex++;
+      const headingText = heading[0].trim();
+      const section = element("span", "lyrics-section", headingText);
+      if (section.dataset) {
+        section.dataset.section = headingText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        section.dataset.sectionIndex = String(sectionIndex);
+      }
+      container.append(section);
       if (remainder) container.append(document.createTextNode(" "));
       const content = line.slice(heading[0].length);
       if (!appendPlainChordLine(container, content, steps, lyricsOnly, true)) appendChords(container, content, steps, lyricsOnly);
