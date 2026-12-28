@@ -967,21 +967,34 @@ function appendPlainChordLine(container, text, steps, lyricsOnly, allowSingle = 
   const chordPattern = /^[A-G](?:#|b)?(?:m|maj|min|dim|aug|sus|add|[0-9+#b()\-])*?(?:\/[A-G](?:#|b)?)?$/;
   const chords = [];
   for (const token of tokens) {
-    if (/^[|,]+$/.test(token[0])) continue;
-    const wrapped = /^(\[|\()(.+)(\]|\))$/.exec(token[0]);
+    if (/^[|,;]+$/.test(token[0]) || /^\(?\d+x\)?$/i.test(token[0])) continue;
+    const parts = /^([|,;]*)(.+?)([|,;]*)$/.exec(token[0]);
+    const core = parts[2];
+    const wrapped = /^(\[|\()(.+)(\]|\))$/.exec(core);
     const chord = wrapped && ((wrapped[1] === "[" && wrapped[3] === "]") || (wrapped[1] === "(" && wrapped[3] === ")"))
-      ? wrapped[2] : token[0];
+      ? wrapped[2] : core;
     if (!chordPattern.test(chord)) return false;
-    chords.push({ token, chord, wrapped: chord !== token[0] });
+    chords.push({ token, chord, core, before: parts[1], after: parts[3], wrapped: chord !== core });
   }
-  if (!chords.length || (!allowSingle && chords.length < 2)) return false;
+  if (!chords.length || (!allowSingle && chords.length < 2 && !/^\[/.test(chords[0].core))) return false;
   let position = 0;
-  for (const { token, chord, wrapped } of chords) {
-    container.append(document.createTextNode(text.slice(position, token.index)));
+  let displacement = 0;
+  for (const { token, chord, core, before, after, wrapped } of chords) {
+    let gap = text.slice(position, token.index);
+    if (position && displacement && !lyricsOnly) {
+      const spaces = / *$/.exec(gap)[0].length;
+      const minimum = gap.trim() ? 0 : 1;
+      const adjusted = Math.max(minimum, spaces - displacement);
+      gap = gap.slice(0, gap.length - spaces) + " ".repeat(adjusted);
+      displacement += adjusted - spaces;
+    }
+    container.append(document.createTextNode(gap));
     if (!lyricsOnly) {
-      const prefix = wrapped && token[0].startsWith("(") ? "(" : "";
+      const prefix = wrapped && core.startsWith("(") ? "(" : "";
       const suffix = prefix ? ")" : "";
-      container.append(element("span", "chord", `${prefix}${transposeChord(chord, steps)}${suffix}`));
+      const transposed = transposeChord(chord, steps);
+      container.append(element("span", "chord", `${before}${prefix}${transposed}${suffix}${after}`));
+      displacement += transposed.length - chord.length;
     }
     position = token.index + token[0].length;
   }
@@ -992,6 +1005,7 @@ function makeLyrics(container, text, steps, lyricsOnly, title = "") {
   container.replaceChildren();
   const lines = text.split("\n");
   let sectionIndex = 0;
+  let alignedChords = false;
   lines.forEach((line, index) => {
     if (/^\s*Tom\s*:\s*[A-G](?:#|b)?(?:m|min|maj|sus|dim|aug)?\s*$/i.test(line)) return;
     if (index === 0 && title && normalizeText(line.slice(0, title.length)) === normalizeText(title) &&
@@ -1015,10 +1029,12 @@ function makeLyrics(container, text, steps, lyricsOnly, title = "") {
       const content = line.slice(heading[0].length);
       if (!appendPlainChordLine(container, content, steps, lyricsOnly, true)) appendChords(container, content, steps, lyricsOnly);
     } else {
-      if (!appendPlainChordLine(container, line, steps, lyricsOnly)) appendChords(container, line, steps, lyricsOnly);
+      if (appendPlainChordLine(container, line, steps, lyricsOnly)) alignedChords = true;
+      else appendChords(container, line, steps, lyricsOnly);
     }
     if (index < lines.length - 1) container.append(document.createTextNode("\n"));
   });
+  container.classList?.toggle("lyrics-aligned", alignedChords && !lyricsOnly);
 }
 function currentSong() { return songs.find(song => song.id === currentId); }
 
@@ -1080,7 +1096,7 @@ function normalizeLyrics(value) {
       return line.replace(/\S+/g, token => `[${token}]`);
     }
     return line;
-  }).join("\n").trim();
+  }).join("\n").replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, "");
 }
 function openEditor(song) {
   editorId = song?.id || "";
@@ -1130,7 +1146,7 @@ $("#editor-form").addEventListener("submit", event => {
   const artist = $("#edit-artist").value.trim();
   const key = $("#edit-key").value.trim();
   const lyrics = normalizeLyrics($("#edit-lyrics").value);
-  if (!title || !lyrics || (key && !KEY.test(key))) {
+  if (!title || !lyrics.trim() || (key && !KEY.test(key))) {
     $("#editor-error").textContent = "Informe título, cifra e um tom válido, como G, F#m ou Bb.";
     return;
   }

@@ -85,10 +85,45 @@ test("transpõe acordes em linhas simples e introduções sem alterar a letra", 
   vm.runInContext(["normalizeText", "noteIndex", "transposeChord", "appendChords", "appendPlainChordLine", "makeLyrics"]
     .map(functionSource).join("\n"), context);
   const output = node("div");
-  context.makeLyrics(output, "Tom: A\nIntro A9 D9\nF#m E D9 (E) |no final\nA letra continua\n[A/C#]Texto", 2, false);
+  context.makeLyrics(output, "Tom: A\nIntro A9 D9 2x\nF#m E D9 (E) |no final\nA letra continua\n[A/C#]Texto", 2, false);
   assert.deepEqual(output.children.filter(item => item.className === "chord").map(item => item.textContent),
     ["B9", "E9", "G#m", "F#", "E9", "(F#)", "B/D#"]);
   const plainText = output.children.map(item => item.textContent).join("");
   assert.match(plainText, /A letra continua/);
+  assert.match(plainText, /2x/);
   assert.doesNotMatch(plainText, /Tom: A/);
+});
+
+test("mantém colunas dos acordes ao transpor e protege linhas alinhadas de quebra", () => {
+  const node = (tag, className = "", textContent = "") => ({
+    tag, className, textContent, children: [], classes: {},
+    classList: { toggle(name, enabled) { this.owner.classes[name] = enabled; }, owner: null },
+    append(...children) { this.children.push(...children); },
+    replaceChildren() { this.children = []; }
+  });
+  const output = node("div");
+  output.classList.owner = output;
+  const context = {
+    CHORD: /\[([A-G](?:#|b)?(?:[^/\]\s]+)?(?:\/[A-G](?:#|b)?)?)\]/g,
+    NOTES: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"],
+    ENHARMONIC: { Db: "C#", Eb: "D#", Gb: "F#", Ab: "G#", Bb: "A#", Cb: "B", Fb: "E", "E#": "F", "B#": "C" },
+    document: { createTextNode: text => node("text", "", text) }, element: node
+  };
+  vm.createContext(context);
+  vm.runInContext(["normalizeText", "noteIndex", "transposeChord", "appendChords", "appendPlainChordLine", "makeLyrics"]
+    .map(functionSource).join("\n"), context);
+  context.makeLyrics(output, "   [C]     [G]\nUma letra qualquer\n [C]\nOutra frase", 1, false);
+  assert.equal(output.children.map(item => item.textContent).join(""), "   C#    G#\nUma letra qualquer\n C#\nOutra frase");
+  assert.equal(output.classes["lyrics-aligned"], true);
+  context.makeLyrics(output, "[C]Uma letra", 0, false);
+  assert.equal(output.classes["lyrics-aligned"], false);
+  context.makeLyrics(output, " [C],   [G],\nUma frase", 2, false);
+  assert.equal(output.children.map(item => item.textContent).join(""), " D,   A,\nUma frase");
+});
+
+test("edição preserva a posição de acordes na primeira linha", () => {
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(functionSource("normalizeLyrics"), context);
+  assert.equal(context.normalizeLyrics("\n    C    G\nUma frase qualquer\n"), "    [C]    [G]\nUma frase qualquer");
 });

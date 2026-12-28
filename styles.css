@@ -252,6 +252,7 @@ body.stage .brand-icon { color: #171326; }
   line-height: 2;
   border-top: 3px solid var(--accent);
 }
+.lyrics.lyrics-aligned { white-space: pre; overflow-x: auto; overflow-wrap: normal; }
 .lyrics-section {
   display: inline-flex;
   align-items: center;

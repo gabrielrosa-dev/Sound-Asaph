@@ -111,6 +111,44 @@ function audioGroup(relativePath) {
   };
 }
 
+function pdfLines(items) {
+  const textItems = items.filter(item => item.str && item.str.trim());
+  if (!textItems.length) return [];
+  const widths = textItems.filter(item => item.width > 0)
+    .map(item => item.width / [...item.str].length).sort((a, b) => a - b);
+  const characterWidth = widths[Math.floor(widths.length / 2)];
+  if (!characterWidth) throw new Error("não foi possível determinar o posicionamento do texto no PDF");
+  const left = textItems.reduce((min, item) => Math.min(min, item.transform[4]), Infinity);
+  const lines = [];
+  let previousY;
+  for (const item of items.filter(value => value.str)) {
+    const y = item.transform[5];
+    if (previousY === undefined || Math.abs(previousY - y) > 3) lines.push([]);
+    lines[lines.length - 1].push(item);
+    previousY = y;
+  }
+  return lines.map(line => {
+    let result = "";
+    let pendingSpace = false;
+    let previousEnd;
+    for (const item of line.sort((a, b) => a.transform[4] - b.transform[4])) {
+      if (!item.str.trim()) {
+        pendingSpace = true;
+        continue;
+      }
+      const leading = item.str.length - item.str.trimStart().length;
+      const x = item.transform[4] + leading * item.width / item.str.length;
+      const column = Math.max(0, Math.round((x - left) / characterWidth));
+      const separated = result && (pendingSpace || leading || (previousEnd !== undefined && x - previousEnd > characterWidth * 0.4));
+      const gap = Math.max(separated ? 1 : 0, column - result.length);
+      result += " ".repeat(gap) + item.str.trim();
+      pendingSpace = /\s$/.test(item.str);
+      previousEnd = item.transform[4] + item.width;
+    }
+    return result;
+  });
+}
+
 async function extractPdfText(buffer) {
   pdfjsPromise ||= import("pdfjs-dist/legacy/build/pdf.mjs");
   const pdfjs = await pdfjsPromise;
@@ -119,16 +157,7 @@ async function extractPdfText(buffer) {
   for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
     const page = await document.getPage(pageNumber);
     const content = await page.getTextContent();
-    const lines = [];
-    let previousY;
-    for (const item of content.items) {
-      if (!item.str.trim()) continue;
-      const y = item.transform[5];
-      if (previousY === undefined || Math.abs(previousY - y) > 3) lines.push(item.str);
-      else lines[lines.length - 1] += ` ${item.str}`;
-      previousY = y;
-    }
-    pages.push(lines.join("\n"));
+    pages.push(pdfLines(content.items).join("\n"));
   }
   await document.destroy();
   return pages.join("\n");
@@ -156,7 +185,10 @@ function convertChordLines(lines) {
       neighbor && neighbor.replace(/[\s\p{P}]/gu, "").length > 8
     );
     const hasDistinctiveChord = tokens.length > 1 || tokens.some(token => /[#b/0-9]/.test(token)) || hasAdjacentLyrics;
-    return allChords && hasDistinctiveChord ? tokens.map(token => `[${token.replace(/[|,;]+$/g, "")}]`).join("   ") : line;
+    return allChords && hasDistinctiveChord ? line.replace(/\S+/g, token => {
+      const match = /^([|,;]*)(.*?)([|,;]*)$/.exec(token);
+      return match && match[2] ? `${match[1]}[${match[2]}]${match[3]}` : token;
+    }) : line;
   });
 }
 
@@ -212,7 +244,7 @@ function parseSong(relativePath, contents) {
   }
 
   song.title = cleanToneFromTitle(song.title);
-  song.lyrics = convertChordLines(lyrics).join("\n").trim();
+  song.lyrics = convertChordLines(lyrics).join("\n").replace(/^\n+|\n+$/g, "");
   if (!song.id || !song.title || !song.lyrics) {
     throw new Error("arquivo sem texto legível");
   }
@@ -284,4 +316,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseSong, extractText, listSongFiles, getDuplicateKey, inputDir };
+module.exports = { parseSong, extractText, listSongFiles, getDuplicateKey, inputDir, pdfLines };
